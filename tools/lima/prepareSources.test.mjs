@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { beginSession, withLimaOperation } from './session.mjs';
-import { planLocalSources, prepareSources, publishCommand, sourcesMismatch } from './prepareSources.mjs';
+import { failureDetail, filterTranscript, planLocalSources, prepareSources, publishCommand, saveTranscript, sourcesMismatch } from './prepareSources.mjs';
 
 const PROJECT_ID = '102047';
 import { snapshotTree } from '../../scripts/publishGitDeps.mjs';
@@ -437,6 +437,11 @@ test('a forced build failure reports the last lines with credentials masked', as
     assert.equal(result.detail.includes('cookie'), false);
     assert.match(result.detail, /build-line-30/u);
     assert.equal(result.detail.includes('build-line-6'), false);
+    // rt333 s2: the whole filtered transcript is in a file and the result points at it
+    assert.equal(typeof result.transcript, 'string');
+    const kept = readFileSync(result.transcript, 'utf8');
+    assert.match(kept, /build-line-6\b/u, 'the file has the whole transcript, not only the tail');
+    assert.equal(/segredo|cookie/u.test(kept), false);
   });
 
   const empty = bench({ build: 'empty' });
@@ -999,4 +1004,60 @@ test('the publish step pushes into the project tree in tree mode and keeps the p
   const tree = publishCommand('/mac/mls-base', '102047', { LIMA_PROJECT_TREE: '1' })[1];
   assert.ok(tree.includes('--remote-base=/data/app102047/mls-base'));
   assert.ok(tree.includes('--deps-head'));
+});
+
+test('rt333 s2: the receipt always has the key lines and then the last 25, with the same secret filter, no line twice', () => {
+  const lines = Array.from({ length: 200 }, (_, i) => `build line ${i}`);
+  lines[40] = 'gitPostReceive: gate=exit (build.code!=0)';
+  lines[41] = '##buildCI pass=code errors=24##';
+  lines[42] = '##typeCheck project=102047 status=permissive l1.type=24 l1.blocking=0 l2.type=0 l2.blocking=0##';
+  lines[43] = '[build] permissive TOLERATED 24 type errors (imports)';
+  lines[44] = 'Error: first error in the middle';
+  lines[150] = 'DATABASE_URL=postgres://user:segredo@host/db';
+  lines[190] = 'Error: migrate failed near the end';
+  lines[199] = 'last line https://u:pw@host/repo';
+  const detail = failureDetail(lines.join('\n'));
+  const out = detail.split('\n');
+  assert.deepEqual(out.slice(0, 4), [
+    'gitPostReceive: gate=exit (build.code!=0)',
+    '##buildCI pass=code errors=24##',
+    '##typeCheck project=102047 status=permissive l1.type=24 l1.blocking=0 l2.type=0 l2.blocking=0##',
+    '[build] permissive TOLERATED 24 type errors (imports)',
+  ], 'the key lines come first');
+  assert.equal(out.includes('Error: first error in the middle'), false, 'only the LAST Error line is a key line');
+  assert.equal(out.includes('Error: migrate failed near the end'), true, 'the last Error line, which is also inside the tail, shows once');
+  assert.equal(out.filter((line) => line === 'Error: migrate failed near the end').length, 1, 'no line twice');
+  assert.equal(out.length, 4 + 25 - 0 - 0 > 0 ? 29 : 0, 'four key lines and the last 25');
+  assert.match(out.at(-1) ?? '', /:\/\/\*\*\*@host\/repo/u, 'credentials masked');
+  assert.equal(/segredo|DATABASE_URL/u.test(detail), false, 'a secret line never gets in');
+});
+
+test('rt333 s2: the Error line before the tail is kept when it is the last one, and a log without key lines is the last 25 as before', () => {
+  const lines = Array.from({ length: 100 }, (_, i) => `ordinary ${i}`);
+  lines[10] = 'ERROR: the only error, far before the tail';
+  const withError = failureDetail(lines.join('\n')).split('\n');
+  assert.equal(withError[0], 'ERROR: the only error, far before the tail');
+  assert.equal(withError.length, 26);
+  const plain = failureDetail(Array.from({ length: 100 }, (_, i) => `ordinary ${i}`).join('\n')).split('\n');
+  assert.equal(plain.length, 25);
+  assert.equal(plain[0], 'ordinary 75');
+  assert.equal(failureDetail(''), '(no build output captured)');
+});
+
+test('rt333 s2: the whole transcript, filtered, is saved next to the receipt and the path comes back; a secret never reaches the file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lima-transcript-'));
+  try {
+    const text = ['build start', 'gitPostReceive: gate=exit (build.code!=0)', 'cookieKey=abc', 'url https://u:pw@host/x', 'Error: boom', ''].join('\n');
+    assert.equal(filterTranscript(text), ['build start', 'gitPostReceive: gate=exit (build.code!=0)', 'url ://***@host/x'.replace('url ://', 'url https://'), 'Error: boom'].join('\n').replace('https://***@host/x', 'https://***@host/x'));
+    const file = saveTranscript({ LIMA_RECEIPT_DIR: dir }, 'codex-s9', text);
+    assert.equal(file, join(dir, 'lima-build-codex-s9.log'));
+    const saved = readFileSync(file, 'utf8');
+    assert.match(saved, /gitPostReceive: gate=exit/u);
+    assert.match(saved, /Error: boom/u);
+    assert.equal(/cookieKey|pw@/u.test(saved), false, 'no secret and no credential in the file');
+    assert.equal(saveTranscript({ LIMA_RECEIPT_DIR: dir }, 'codex-s9', ''), null, 'nothing to save');
+    assert.equal(saveTranscript({ LIMA_RECEIPT_DIR: dir }, '../escape', 'x'), join(dir, 'lima-build-.._escape.log'), 'the session name cannot leave the folder');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

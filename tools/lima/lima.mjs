@@ -406,7 +406,7 @@ export async function runPrepare(parsed, profile, env = process.env) {
   ref = { ...ref, operationId: started.operationId };
   saveOwnerRef(profile, ref);
 
-  const fail = async (code, message, uncertain = true, detail, blocked) => {
+  const fail = async (code, message, uncertain = true, detail, blocked, transcript) => {
     await vm(profile, {
       op: 'finishOperation', ownerId: ref.ownerId, operationId: ref.operationId, uncertain: true,
     }, env);
@@ -415,6 +415,7 @@ export async function runPrepare(parsed, profile, env = process.env) {
       ok: false, ready: false, session: parsed.session, phase: 'failed', at: new Date().toISOString(), code, message, uncertain,
     };
     if (detail) diagnosis.detail = detail;
+    if (transcript) diagnosis.transcript = transcript;
     if (Array.isArray(blocked) && blocked.length) diagnosis.blocked = blocked;
     publishDiagnosis(env, parsed.session, diagnosis);
     const error = new Error(message);
@@ -423,6 +424,7 @@ export async function runPrepare(parsed, profile, env = process.env) {
     error.uncertain = true;
     error.result = { ok: false, ready: false, phase: 'failed', code };
     if (detail) error.result.detail = detail;
+    if (transcript) error.result.transcript = transcript;
     if (Array.isArray(blocked) && blocked.length) error.result.blocked = blocked;
     throw error;
   };
@@ -443,7 +445,7 @@ export async function runPrepare(parsed, profile, env = process.env) {
     await fail(error.code || 'sources', error.message);
   }
   if (!sources?.ok) {
-    await fail(sources?.code || 'sources', sources?.message || 'source prepare failed', sources?.uncertain !== false, sources?.detail, sources?.blocked);
+    await fail(sources?.code || 'sources', sources?.message || 'source prepare failed', sources?.uncertain !== false, sources?.detail, sources?.blocked, sources?.transcript);
   }
 
   const bench = await prepareBenchOnVm(profile, env, {

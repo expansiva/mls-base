@@ -1,7 +1,7 @@
 // Fontes do projeto a partir do Mac. Não migra, não semeia e não marca a reserva como ready.
 // Must run on Mac (lima) AND Windows (multipass). Read mls-base/skills/crossPlatform.md first.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -352,17 +352,55 @@ function sourcesMatch(plan, vm, appSha, env) {
 const SECRET_LINE = /cookieKey|postgres:\/\/|PGPASSWORD|secretAccess|DATABASE_URL|token|cookie/iu;
 const CREDENTIAL = /:\/\/[^\s/@:]+:[^\s/@]+@/g;
 
-/** Last lines of a build or ssh transcript, safe to put on the prepare receipt. */
-export function failureDetail(text) {
-  const raw = String(text ?? '');
-  if (!raw.trim()) return '(no build output captured)';
+function safeLines(raw) {
   const kept = [];
   for (const line of raw.split(/\r?\n/u)) {
     if (!line.trim() || SECRET_LINE.test(line)) continue;
     kept.push(line.replace(CREDENTIAL, '://***@'));
   }
+  return kept;
+}
+
+// rt333: the lines that say WHY a build is red. A tool that keeps only the tail loses them (the hook prints them before the migrate, the
+// activation or the checks that follow); the receipt always carries them, then the last lines.
+const KEY_LINE = /gitPostReceive: gate=|##buildCI pass=|##typeCheck|permissive TOLERATED/u;
+const ERROR_LINE = /\b(?:Error|ERROR)\b/u;
+const TAIL_LINES = 25;
+
+/** The key lines first, then the last lines (no line twice), safe to put on the prepare receipt: same filter of secrets as ever. */
+export function failureDetail(text) {
+  const raw = String(text ?? '');
+  if (!raw.trim()) return '(no build output captured)';
+  const kept = safeLines(raw);
   if (kept.length === 0) return '(no build output captured)';
-  return kept.slice(-25).join('\n');
+  const tailStart = Math.max(0, kept.length - TAIL_LINES);
+  const keys = new Set();
+  kept.forEach((line, index) => { if (KEY_LINE.test(line)) keys.add(index); });
+  for (let index = kept.length - 1; index >= 0; index -= 1) {
+    if (ERROR_LINE.test(kept[index])) { keys.add(index); break; }
+  }
+  const head = [...keys].filter((index) => index < tailStart).sort((x, y) => x - y).map((index) => kept[index]);
+  return [...head, ...kept.slice(tailStart)].join('\n');
+}
+
+/** The whole transcript, filtered with the same secret filter, for the file kept next to the receipt. */
+export function filterTranscript(text) {
+  return safeLines(String(text ?? '')).join('\n');
+}
+
+/** Writes the filtered transcript next to the receipts of the session. Returns its path, or null when there is nothing or it cannot be written. */
+export function saveTranscript(env, session, text) {
+  const body = filterTranscript(text);
+  if (body === '') return null;
+  try {
+    const dir = env.LIMA_RECEIPT_DIR || env.LIMA_STATE_DIR || tmpdir();
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = join(dir, `lima-build-${String(session || 'session').replace(/[^A-Za-z0-9._-]/gu, '_')}.log`);
+    writeFileSync(file, `${body}\n`, { mode: 0o600 });
+    return file;
+  } catch {
+    return null;
+  }
 }
 
 function capturedOutput(result) {
@@ -388,6 +426,11 @@ export async function prepareSources({
   spawnPublish,
 } = {}) {
   const options = { env, sshBin, timeoutMs, buildTimeoutMs, spawnPublish };
+  /** The detail of a failure: key lines and the last ones on the receipt, the whole filtered transcript in a file the receipt points at. */
+  const detailFields = (text) => {
+    const transcript = saveTranscript(env, session, text);
+    return { detail: failureDetail(text), ...(transcript ? { transcript } : {}) };
+  };
   const sessionOptions = { sshBin, env, timeoutMs, lockPath: lockPath || process.env.LIMA_LOCK_PATH };
   if (!isProjectApp(root, projectId)) return failed('preparing', { code: 'project', sent: false });
   const ref = loadOwnerRef(profile, session);
@@ -422,7 +465,7 @@ export async function prepareSources({
   const vmRoot = projectMlsBase(projectId, env);
   const vmHead = await ssh(profile, `git -C ${vmRoot} rev-parse HEAD`, options);
   if (vmHead.uncertain || vmHead.code !== 0) {
-    return failed('failed', { code: 'ssh', sent: false, uncertain: true, detail: failureDetail(capturedOutput(vmHead)) });
+    return failed('failed', { code: 'ssh', sent: false, uncertain: true, ...detailFields(capturedOutput(vmHead)) });
   }
 
   let sent = false;
@@ -431,7 +474,7 @@ export async function prepareSources({
     const pushed = await pushRoot(root, profile, plan.rootSha, vmHead.stdout, options, projectId);
     sent = true;
     if (pushed.code !== 0) {
-      return failed('failed', { code: 'root-push', sent: true, uncertain: true, detail: failureDetail(capturedOutput(pushed)) });
+      return failed('failed', { code: 'root-push', sent: true, uncertain: true, ...detailFields(capturedOutput(pushed)) });
     }
     const seen = await ssh(profile, `git -C ${vmRoot} rev-parse HEAD`, options);
     if (seen.uncertain || seen.stdout !== plan.rootSha) return failed('failed', { code: 'root-sha', sent: true, uncertain: true });
@@ -467,7 +510,7 @@ export async function prepareSources({
   const publishMarker = markerOf(publishText, projectId);
   if (publishMarker.kind === 'error' || (published.code !== 0 && appPushed)) {
     return failed('failed', {
-      code: 'build', sent: true, initialAppSha: plan.appSha, finalAppSha: after.appSha, detail: failureDetail(publishText),
+      code: 'build', sent: true, initialAppSha: plan.appSha, finalAppSha: after.appSha, ...detailFields(publishText),
     });
   }
 
@@ -486,7 +529,7 @@ export async function prepareSources({
   const coherent = sourcesMatch(plan, observed, publishedApp, env);
   if (!coherent) {
     if (appPushed && publishMarker.kind === 'ok') {
-      return failed('failed', { code: 'release', sent: true, detail: failureDetail(`${buildText}\nmismatch: ${sourcesMismatch(plan, observed, publishedApp, env)}`) });
+      return failed('failed', { code: 'release', sent: true, ...detailFields(`${buildText}\nmismatch: ${sourcesMismatch(plan, observed, publishedApp, env)}`) });
     }
     // The build compiles the closure and may generate obj zips (release s5): minutes, not the 120 s of a read.
     const built = await ssh(profile,
@@ -498,15 +541,15 @@ export async function prepareSources({
     buildText += `\n${builtText}`;
     if (built.uncertain) return failed('failed', { code: 'build-disconnect', sent: true, uncertain: true });
     if (markerOf(builtText, projectId).kind !== 'ok') {
-      return failed('failed', { code: 'build', sent: true, detail: failureDetail(builtText) });
+      return failed('failed', { code: 'build', sent: true, ...detailFields(builtText) });
     }
     observed = await readVm(profile, plan, options);
     if (observed.uncertain) return failed('failed', { code: 'ssh', sent: true, uncertain: true, detail: failureDetail('') });
   }
-  if (markerOf(buildText, projectId).kind === 'error') return failed('failed', { code: 'build', sent, detail: failureDetail(buildText) });
+  if (markerOf(buildText, projectId).kind === 'error') return failed('failed', { code: 'build', sent, ...detailFields(buildText) });
   {
     const mismatch = sourcesMismatch(plan, observed, publishedApp, env);
-    if (mismatch) return failed('failed', { code: 'release', sent, detail: failureDetail(`${buildText}\nmismatch: ${mismatch}`) });
+    if (mismatch) return failed('failed', { code: 'release', sent, ...detailFields(`${buildText}\nmismatch: ${mismatch}`) });
   }
   return {
     ok: true,
