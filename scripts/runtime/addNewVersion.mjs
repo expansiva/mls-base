@@ -520,23 +520,44 @@ export const DEFAULT_TREE_STORE = '/data/.pnpm-store';
  * `node_modules/.modules.yaml` makes pnpm want to remove `node_modules`, and without a TTY it aborts
  * (`ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`). So the release reads that store from the tree. No `CI=true` and no
  * `confirmModulesPurge=false`: removing `node_modules` in silence would hide a mismatch.
- * Without the file: the default store of the trees (only when `dataDir` exists; a local dev run keeps the plain `pnpm install`).
- * @returns {{ command: string, store: string | null, from: 'modules.yaml' | 'default' | 'plain' }}
+ *
+ * - The file is JSON in pnpm 11 and was lines of YAML before: both are read.
+ * - The recorded value carries the layout version (`/data/.pnpm-store/v11`) and pnpm adds `v<N>` to the `--store-dir` it is given, so the
+ *   last segment `v<digits>` is dropped.
+ * - The file is there but the store does not come out of it (unknown format, invalid JSON, a value that is not safe for the shell): the plain
+ *   `pnpm install` of before, never the default store, which is what would abort a tree installed with another one.
+ * - The default store of the trees is only for a tree with no `node_modules` (and only inside a data folder: a local dev run keeps the plain one).
+ * @returns {{ command: string, store: string | null, from: 'modules.yaml' | 'default' | 'plain' | 'unreadable' }}
  */
 export function pnpmInstallCommand(root, dataDir = '/data') {
   const safe = (value) => /^[A-Za-z0-9_./@:+~-]+$/u.test(value);
-  const file = join(root, 'node_modules', '.modules.yaml');
+  const modules = join(root, 'node_modules');
+  const file = join(modules, '.modules.yaml');
   if (existsSync(file)) {
-    const line = readFileSync(file, 'utf8').split(/\r?\n/u).find((item) => /^storeDir\s*:/u.test(item));
-    const value = line === undefined ? '' : line.replace(/^storeDir\s*:\s*/u, '').trim().replace(/^(['"])(.*)\1$/u, '$2').trim();
-    if (value !== '' && safe(value)) return { command: `pnpm install --store-dir ${value}`, store: value, from: 'modules.yaml' };
+    let recorded = '';
+    try {
+      const text = readFileSync(file, 'utf8');
+      if (text.trimStart().startsWith('{')) {
+        const parsed = JSON.parse(text);
+        recorded = typeof parsed?.storeDir === 'string' ? parsed.storeDir.trim() : '';
+      } else {
+        const line = text.split(/\r?\n/u).find((item) => /^storeDir\s*:/u.test(item));
+        recorded = line === undefined ? '' : line.replace(/^storeDir\s*:\s*/u, '').trim().replace(/^(['"])(.*)\1$/u, '$2').trim();
+      }
+    } catch {
+      recorded = '';
+    }
+    const store = recorded.replace(/[\\/]+$/u, '').replace(/\/v\d+$/u, '');
+    if (store !== '' && safe(store)) return { command: `pnpm install --store-dir ${store}`, store, from: 'modules.yaml' };
+    return { command: 'pnpm install', store: null, from: 'unreadable' };
   }
-  if (existsSync(dataDir)) return { command: `pnpm install --store-dir ${DEFAULT_TREE_STORE}`, store: DEFAULT_TREE_STORE, from: 'default' };
+  if (!existsSync(modules) && existsSync(dataDir)) return { command: `pnpm install --store-dir ${DEFAULT_TREE_STORE}`, store: DEFAULT_TREE_STORE, from: 'default' };
   return { command: 'pnpm install', store: null, from: 'plain' };
 }
 
 /** The line of the log before the install: it says which store the install uses, and where it came from. */
 export function pnpmInstallLogLine(install) {
+  if (install.from === 'unreadable') return '--- pnpm install (from unreadable .modules.yaml)';
   return install.store === null ? '--- pnpm install' : `--- pnpm install (store ${install.store}, from ${install.from === 'modules.yaml' ? '.modules.yaml' : 'default'})`;
 }
 

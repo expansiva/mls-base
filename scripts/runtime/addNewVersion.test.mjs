@@ -868,10 +868,10 @@ test('rt334: the install of the release uses the store of the tree: the storeDir
     writeFileSync(file, 'hoistPattern:\n  - \'*\'\nlayoutVersion: 5\nstoreDir: /data/.pnpm-store\nvirtualStoreDir: .pnpm\n');
     assert.deepEqual(pnpmInstallCommand(root, '/nonexistent-data'), { command: 'pnpm install --store-dir /data/.pnpm-store', store: '/data/.pnpm-store', from: 'modules.yaml' });
     writeFileSync(file, 'storeDir: \'/home/ubuntu/.local/share/pnpm/store/v10\'\n');
-    assert.equal(pnpmInstallCommand(root, '/nonexistent-data').store, '/home/ubuntu/.local/share/pnpm/store/v10');
+    assert.equal(pnpmInstallCommand(root, '/nonexistent-data').store, '/home/ubuntu/.local/share/pnpm/store', 'the v<N> layout suffix is dropped (rt335)');
     writeFileSync(file, 'storeDir:   "/data/other store"  \n');
-    // A path with a space is not passed to the shell: it falls back (the default only inside a data folder).
-    assert.equal(pnpmInstallCommand(root, '/nonexistent-data').from, 'plain');
+    // A path with a space is not passed to the shell: the file is there but unreadable for this purpose: the plain install, never the default.
+    assert.deepEqual(pnpmInstallCommand(root, '/nonexistent-data'), { command: 'pnpm install', store: null, from: 'unreadable' });
     writeFileSync(file, 'storeDir: "/data/.pnpm-store"\n');
     assert.equal(pnpmInstallCommand(root, '/nonexistent-data').store, '/data/.pnpm-store');
   } finally {
@@ -886,10 +886,54 @@ test('rt334: without node_modules the default store of the trees; outside /data 
     assert.deepEqual(pnpmInstallCommand(root, data), { command: `pnpm install --store-dir ${DEFAULT_TREE_STORE}`, store: DEFAULT_TREE_STORE, from: 'default' });
     assert.deepEqual(pnpmInstallCommand(root, join(data, 'missing')), { command: 'pnpm install', store: null, from: 'plain' });
     mkdirSync(join(root, 'node_modules'), { recursive: true });
-    assert.equal(pnpmInstallCommand(root, data).from, 'default', 'node_modules without .modules.yaml is the default too');
+    assert.equal(pnpmInstallCommand(root, data).from, 'plain', 'node_modules without .modules.yaml: the plain install; the default is only for a tree with no node_modules');
     for (const dataDir of [data, join(data, 'missing')]) {
       const { command } = pnpmInstallCommand(root, dataDir);
       assert.equal(/CI=|confirmModulesPurge|--force/u.test(command), false);
+    }
+    const emptyRoot = mkdtempSync(join(tmpdir(), 'pnpm-store-empty-'));
+    try {
+      assert.equal(pnpmInstallCommand(emptyRoot, data).from, 'default');
+    } finally {
+      rmSync(emptyRoot, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test('rt335: the real formats: JSON of pnpm 11 (with the v11 layout suffix), JSON of a user store, old YAML with a suffix', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pnpm-store-real-'));
+  try {
+    mkdirSync(join(root, 'node_modules'), { recursive: true });
+    const file = join(root, 'node_modules', '.modules.yaml');
+    const storeOf = (text) => { writeFileSync(file, text); return pnpmInstallCommand(root, '/nonexistent-data'); };
+    assert.deepEqual(
+      storeOf('{\n  "hoistPattern": ["*"],\n  "layoutVersion": 5,\n  "storeDir": "/data/.pnpm-store/v11",\n  "virtualStoreDir": ".pnpm"\n}\n'),
+      { command: 'pnpm install --store-dir /data/.pnpm-store', store: '/data/.pnpm-store', from: 'modules.yaml' },
+    );
+    assert.equal(storeOf('  \n{"storeDir":"/home/ubuntu/.local/share/pnpm/store/v10"}').store, '/home/ubuntu/.local/share/pnpm/store', 'JSON with leading blanks, user store');
+    assert.equal(storeOf('storeDir: /x/v3\n').store, '/x', 'old YAML');
+    assert.equal(storeOf('{"storeDir":"/data/.pnpm-store/v11/"}').store, '/data/.pnpm-store', 'trailing slash');
+    assert.equal(storeOf('{"storeDir":"/data/v11x"}').store, '/data/v11x', 'only a whole v<digits> segment is dropped');
+    assert.equal(storeOf('{"storeDir":"/data/.pnpm-store"}').store, '/data/.pnpm-store', 'no suffix: as it is');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('rt335: the file is there but the store does not come out of it: the plain install, never the default, with the unreadable line', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pnpm-store-bad-'));
+  const data = mkdtempSync(join(tmpdir(), 'pnpm-data-'));
+  try {
+    mkdirSync(join(root, 'node_modules'), { recursive: true });
+    const file = join(root, 'node_modules', '.modules.yaml');
+    for (const text of ['{not json', '{"layoutVersion":5}', '{"storeDir":5}', 'something: else\n', '', '{"storeDir":"/data/x; rm -rf /"}']) {
+      writeFileSync(file, text);
+      const install = pnpmInstallCommand(root, data);
+      assert.deepEqual(install, { command: 'pnpm install', store: null, from: 'unreadable' }, JSON.stringify(text));
+      assert.equal(pnpmInstallLogLine(install), '--- pnpm install (from unreadable .modules.yaml)');
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
