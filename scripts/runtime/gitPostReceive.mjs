@@ -124,6 +124,36 @@ export function regionBeforePassMarker(text, pass) {
   return prev >= 0 ? before.slice(prev) : before;
 }
 
+const FAILURE_TAIL_LINES = 80;
+const FAILURE_TAIL_BYTES = 8 * 1024;
+
+/**
+ * rt333: the excerpt of a build that exited != 0. The cause is AFTER the last `##buildCI pass=…##` marker (declarations, checkL1, migrate,
+ * activation), so the excerpt carries that tail, not the region before the code pass. Whatever keeps the end of the excerpt keeps the
+ * most useful part, so the order is: the count of the errors the code pass tolerated, the line of the gate, then the tail of the log.
+ */
+export function failureExcerpt(text, codeErrors, status = '') {
+  const raw = String(text ?? '');
+  const marks = [...raw.matchAll(/##buildCI pass=[A-Za-z]+ errors=\d+##/gu)];
+  const last = marks.at(-1);
+  let tail = last ? raw.slice(last.index + last[0].length) : raw;
+  tail = tail.replace(/^\r?\n/u, '');
+  let lines = tail.split(/\r?\n/u);
+  if (lines.at(-1) === '') lines = lines.slice(0, -1);
+  lines = lines.slice(-FAILURE_TAIL_LINES);
+  let kept = lines.join('\n');
+  if (Buffer.byteLength(kept) > FAILURE_TAIL_BYTES) {
+    kept = kept.slice(-FAILURE_TAIL_BYTES);
+    const firstBreak = kept.indexOf('\n');
+    if (firstBreak >= 0) kept = kept.slice(firstBreak + 1);
+  }
+  const out = [];
+  if (codeErrors != null) out.push(`code pass: ${codeErrors} tsc errors${status === 'permissive' ? ' (tolerated in permissive)' : ''}`);
+  out.push('gitPostReceive: gate=exit (build.code!=0)');
+  if (kept !== '') out.push(kept);
+  return out.join('\n');
+}
+
 // rt34: in `permissive` a broken import no longer blocks, so the one line that
 // says what went out tolerated has to reach the DEVELOPER who pushed — the ok
 // path only echoes gateMessage + the ok marker, and `typeWarn` counts type
@@ -192,7 +222,7 @@ export function evaluateBuild(code, out) {
         declWarn: declErrors,
         typeWarn: typeCheck.typeWarn,
         typeCheckStatus: typeCheck.typeCheckStatus,
-        excerptText: codeErrors != null ? regionBeforePassMarker(text, 'code') : text,
+        excerptText: failureExcerpt(text, codeErrors, typeCheck.typeCheckStatus),
       };
     }
     return {
@@ -211,7 +241,7 @@ export function evaluateBuild(code, out) {
       ok: false,
       gate: 'exit',
       declWarn: declErrors,
-      excerptText: codeErrors != null ? regionBeforePassMarker(text, 'code') : text,
+      excerptText: failureExcerpt(text, codeErrors),
     };
   }
 

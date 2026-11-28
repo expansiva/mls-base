@@ -13,6 +13,7 @@ import {
   ensureLibsMatchPin,
   refreshServiceWorker,
   evaluateBuild,
+  failureExcerpt,
   fechoCompileVerdict,
   fechoMissingMessage,
   firstTscExcerpt,
@@ -1282,4 +1283,52 @@ test('build ok deixa o registro aberto para o addNewVersion', async () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('rt333: a build that fails AFTER the code pass shows the cause: the tail after the last marker, the gate line and the count of tolerated errors', () => {
+  const errors = Array.from({ length: 24 }, (_, i) => `mls-102047/l1/x/file${i}.ts(1,1): error TS2307: Cannot find module './y${i}'.`);
+  const out = [
+    '##typeCheck project=102047 status=permissive l1.type=24 l1.blocking=0 l2.type=0 l2.blocking=0##',
+    ...errors,
+    '##buildCI pass=code errors=24##',
+    '[migrate] running',
+    'Error: migrate failed: relation "x" does not exist',
+  ].join('\n');
+  const verdict = evaluateBuild(1, out);
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.gate, 'exit');
+  assert.match(verdict.excerptText, /migrate failed: relation "x" does not exist/u, 'the cause is in the excerpt');
+  assert.match(verdict.excerptText, /gitPostReceive: gate=exit \(build\.code!=0\)/u);
+  assert.match(verdict.excerptText, /code pass: 24 tsc errors \(tolerated in permissive\)/u);
+  const lines = verdict.excerptText.split('\n');
+  assert.match(lines[0], /^code pass: 24/u, 'the count first');
+  assert.match(lines[1], /^gitPostReceive: gate=exit/u, 'then the gate line');
+  assert.match(lines.at(-1) ?? '', /migrate failed/u, 'the cause last: whatever keeps the end keeps it');
+  assert.equal(/file0\.ts/u.test(verdict.excerptText), false, 'the tolerated errors of the code pass are summarised, not repeated');
+});
+
+test('rt333: nothing after the last marker: the excerpt still has the gate line and the count', () => {
+  const out = ['##typeCheck project=102047 status=permissive l1.type=3 l1.blocking=0 l2.type=0 l2.blocking=0##', 'x.ts(1,1): error TS1005: x', '##buildCI pass=code errors=3##'].join('\n');
+  const verdict = evaluateBuild(2, out);
+  assert.equal(verdict.gate, 'exit');
+  assert.equal(verdict.excerptText, 'code pass: 3 tsc errors (tolerated in permissive)\ngitPostReceive: gate=exit (build.code!=0)');
+});
+
+test('rt333: the tail is capped at 80 lines and 8 KB, keeping the last ones', () => {
+  const many = Array.from({ length: 500 }, (_, i) => `line ${i}`).join('\n');
+  const capped = failureExcerpt(`##buildCI pass=code errors=0##\n${many}`, 0);
+  const lines = capped.split('\n');
+  assert.equal(lines.at(-1), 'line 499');
+  assert.equal(lines.includes('line 419'), false);
+  assert.equal(lines.includes('line 420'), true);
+  const wide = failureExcerpt(`##buildCI pass=code errors=0##\n${Array.from({ length: 60 }, (_, i) => `${i}:${'x'.repeat(400)}`).join('\n')}`, 0);
+  assert.ok(Buffer.byteLength(wide) <= 8 * 1024 + 200, 'about 8 KB');
+  assert.match(wide, /59:x+$/u);
+});
+
+test('rt333: a log without any pass marker: the tail of the whole log, no count', () => {
+  const out = 'build started\nstep one\nError: boom';
+  const verdict = evaluateBuild(1, out);
+  assert.equal(verdict.gate, 'exit');
+  assert.equal(verdict.excerptText, 'gitPostReceive: gate=exit (build.code!=0)\nbuild started\nstep one\nError: boom');
 });
