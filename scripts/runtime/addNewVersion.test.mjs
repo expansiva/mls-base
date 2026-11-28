@@ -9,7 +9,7 @@ import { trackedDirtyPaths } from './gitPostReceive.mjs';
 import { collectReleaseStamp, writeReleaseStamp } from './releaseStamp.mjs';
 import { writeZipStamp } from './zipSourceTree.mjs';
 import { APPS_DIR, PM2_CONFIG, databaseUrlTestFor, ensureProjectApp } from './vmApps.mjs';
-import {
+import  {  pnpmInstallCommand, pnpmInstallLogLine, DEFAULT_TREE_STORE,
   VM_TSCONFIG,
   activateCurrent,
   compiledZipStaleReason,
@@ -858,4 +858,47 @@ test('a poda não toca em release antiga apontada por current-<id>, e as 5 mais 
 test('a poda com 5 ou menos releases não remove nada', () => {
   assert.deepEqual(releasesToPrune(['20261122000001', '20261123000001'], new Set()), { remove: [], kept: [] });
   assert.deepEqual(releasesToPrune(['1', '2', '3', '4', '5'].map((n) => `2026112200000${n}`), new Set()), { remove: [], kept: [] });
+});
+
+test('rt334: the install of the release uses the store of the tree: the storeDir of .modules.yaml, with or without quotes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pnpm-store-'));
+  try {
+    mkdirSync(join(root, 'node_modules'), { recursive: true });
+    const file = join(root, 'node_modules', '.modules.yaml');
+    writeFileSync(file, 'hoistPattern:\n  - \'*\'\nlayoutVersion: 5\nstoreDir: /data/.pnpm-store\nvirtualStoreDir: .pnpm\n');
+    assert.deepEqual(pnpmInstallCommand(root, '/nonexistent-data'), { command: 'pnpm install --store-dir /data/.pnpm-store', store: '/data/.pnpm-store', from: 'modules.yaml' });
+    writeFileSync(file, 'storeDir: \'/home/ubuntu/.local/share/pnpm/store/v10\'\n');
+    assert.equal(pnpmInstallCommand(root, '/nonexistent-data').store, '/home/ubuntu/.local/share/pnpm/store/v10');
+    writeFileSync(file, 'storeDir:   "/data/other store"  \n');
+    // A path with a space is not passed to the shell: it falls back (the default only inside a data folder).
+    assert.equal(pnpmInstallCommand(root, '/nonexistent-data').from, 'plain');
+    writeFileSync(file, 'storeDir: "/data/.pnpm-store"\n');
+    assert.equal(pnpmInstallCommand(root, '/nonexistent-data').store, '/data/.pnpm-store');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('rt334: without node_modules the default store of the trees; outside /data the plain install of today; no CI and no purge flags', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pnpm-store-'));
+  const data = mkdtempSync(join(tmpdir(), 'pnpm-data-'));
+  try {
+    assert.deepEqual(pnpmInstallCommand(root, data), { command: `pnpm install --store-dir ${DEFAULT_TREE_STORE}`, store: DEFAULT_TREE_STORE, from: 'default' });
+    assert.deepEqual(pnpmInstallCommand(root, join(data, 'missing')), { command: 'pnpm install', store: null, from: 'plain' });
+    mkdirSync(join(root, 'node_modules'), { recursive: true });
+    assert.equal(pnpmInstallCommand(root, data).from, 'default', 'node_modules without .modules.yaml is the default too');
+    for (const dataDir of [data, join(data, 'missing')]) {
+      const { command } = pnpmInstallCommand(root, dataDir);
+      assert.equal(/CI=|confirmModulesPurge|--force/u.test(command), false);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test('rt334: the log line names the store and where it came from', () => {
+  assert.equal(pnpmInstallLogLine({ command: 'x', store: '/data/.pnpm-store', from: 'modules.yaml' }), '--- pnpm install (store /data/.pnpm-store, from .modules.yaml)');
+  assert.equal(pnpmInstallLogLine({ command: 'x', store: '/data/.pnpm-store', from: 'default' }), '--- pnpm install (store /data/.pnpm-store, from default)');
+  assert.equal(pnpmInstallLogLine({ command: 'pnpm install', store: null, from: 'plain' }), '--- pnpm install');
 });

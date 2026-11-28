@@ -512,6 +512,34 @@ function main() {
   }
 }
 
+/** The store a project tree is born with (`projectTreeInit.mjs`, `migrateToProjectTree.mjs`). */
+export const DEFAULT_TREE_STORE = '/data/.pnpm-store';
+
+/**
+ * The `pnpm install` of the release, with the store the tree was installed with. A store different from the `storeDir` in
+ * `node_modules/.modules.yaml` makes pnpm want to remove `node_modules`, and without a TTY it aborts
+ * (`ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`). So the release reads that store from the tree. No `CI=true` and no
+ * `confirmModulesPurge=false`: removing `node_modules` in silence would hide a mismatch.
+ * Without the file: the default store of the trees (only when `dataDir` exists; a local dev run keeps the plain `pnpm install`).
+ * @returns {{ command: string, store: string | null, from: 'modules.yaml' | 'default' | 'plain' }}
+ */
+export function pnpmInstallCommand(root, dataDir = '/data') {
+  const safe = (value) => /^[A-Za-z0-9_./@:+~-]+$/u.test(value);
+  const file = join(root, 'node_modules', '.modules.yaml');
+  if (existsSync(file)) {
+    const line = readFileSync(file, 'utf8').split(/\r?\n/u).find((item) => /^storeDir\s*:/u.test(item));
+    const value = line === undefined ? '' : line.replace(/^storeDir\s*:\s*/u, '').trim().replace(/^(['"])(.*)\1$/u, '$2').trim();
+    if (value !== '' && safe(value)) return { command: `pnpm install --store-dir ${value}`, store: value, from: 'modules.yaml' };
+  }
+  if (existsSync(dataDir)) return { command: `pnpm install --store-dir ${DEFAULT_TREE_STORE}`, store: DEFAULT_TREE_STORE, from: 'default' };
+  return { command: 'pnpm install', store: null, from: 'plain' };
+}
+
+/** The line of the log before the install: it says which store the install uses, and where it came from. */
+export function pnpmInstallLogLine(install) {
+  return install.store === null ? '--- pnpm install' : `--- pnpm install (store ${install.store}, from ${install.from === 'modules.yaml' ? '.modules.yaml' : 'default'})`;
+}
+
 function runRelease(argv, rec, state) {
   const skipInstall = argv.includes('--skip-install');
   const skipMigrate = argv.includes('--skip-migrate');
@@ -525,11 +553,12 @@ function runRelease(argv, rec, state) {
   if (skipInstall) {
     console.log('--- pnpm install skipped (--skip-install)');
   } else {
-    console.log('--- pnpm install');
+    const install = pnpmInstallCommand(ROOT);
+    console.log(pnpmInstallLogLine(install));
     // Dependency build scripts are gated by pnpm. The allowed ones are declared in
     // package.json "pnpm.onlyBuiltDependencies", so install runs non-interactively
     // without `pnpm approve-builds`. (@tailwindcss/oxide ships prebuilt binaries.)
-    rec.step('install', () => run('pnpm install'));
+    rec.step('install', () => run(install.command));
   }
 
   // Client id (passed as `--client <id>` by the publish, or positionally). Forwarded
