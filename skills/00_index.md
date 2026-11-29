@@ -85,3 +85,7 @@ Cross-cutting:
 ## MDM (engine)
 
 - `mls-102034/l1/mdm/README.md` — documentação funcional do MDM (registro em 4 camadas, visibilidade, papéis, relacionamentos, `mdm_tag` e login, prospects, custo das buscas, invariantes, mapa de arquivos). Skill injetada nos agentes: `mls-102035/l2/agentNewSolution5/skills/mdm.md`.
+
+## Reading data on the remote VM (app 102047)
+
+- [`consultasPreAprovadasVm.md`](consultasPreAprovadasVm.md) — how any planner asks the runtime for one of the 8 read-only queries the Wagner pre-approved on 29/11/2026 (cm log, user, room, version, project, release, processes, session organization). Catalog and limits: `todo/runtime/docs/consultas_pre_aprovadas_102047.md`.
