@@ -89,3 +89,4 @@ Cross-cutting:
 ## Reading data on the remote VM (app 102047)
 
 - [`consultasPreAprovadasVm.md`](consultasPreAprovadasVm.md) — how any planner asks the runtime for one of the 8 read-only queries the Wagner pre-approved on 29/11/2026 (cm log, user, room, version, project, release, processes, session organization). Catalog and limits: `todo/runtime/docs/consultas_pre_aprovadas_102047.md`.
+- [`tokenLLM.md`](tokenLLM.md) — where the LLM key (tokenLLM, the org cak_ key) lives on the VM, a new VM, the Mac and the lima, and how to check it present/absent without ever printing it (Wagner decisions 103/104, 29/11/2026).
