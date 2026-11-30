@@ -12,11 +12,13 @@ O catálogo, os limites e a pré-aprovação estão em `todo/runtime/docs/consul
   | `cm-log` | `de`, `ate`, `marcadores` (separados por `;`), `usuario` opcional (userId ou e-mail) |
   | `cm-usuario` | `email` ou `userId` |
   | `cm-sala` | `threadId` ou `email`; `userId` opcional |
-  | `cm-versao` | — |
+  | `cm-versao` | — (mostra também `configured`, `organization`, `source`) |
+  | `cm-partida` | — (últimas linhas `[config]`, `[config_error]`, `[llm] tokenLLM ok` por arquivo + uptime do `msg` e `msg-worker`) |
   | `projeto` | — |
   | `release` | — |
   | `processos` | `de`, `ate` |
   | `organizacao-da-sessao` | `email` ou `userId` |
+- O `cm-log` lê também os `pm2-*-out` (últimos 3 dias).
 - O app é o 102047. Outro app, ou uma consulta fora do catálogo, se pede como hoje, e o Wagner aprova a cada vez.
 - É na VM remota. A lima é do tester: peça por `toTester_<slug>.md`.
 
