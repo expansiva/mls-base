@@ -16,6 +16,8 @@ import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { bufferOverflowMessage, isBufferOverflow, PROCESS_MAX_BUFFER } from '../processLimits.mjs';
+
 const execFileAsync = promisify(execFile);
 
 // Arquivos de raiz que entram como l0/ (mesma lista do mls-ci); package.json e
@@ -23,12 +25,17 @@ const execFileAsync = promisify(execFile);
 const ROOT_FILES = ['package.json', 'README.md', 'readme.md'];//'tsconfig.json', 'config.json', 'mlsDep.json', 'packagelib.json', 'tsconfiglib.json'
 
 async function git(cwd, args) {
-  const { stdout } = await execFileAsync('git', args, { cwd });
-  return stdout.trim();
+  try {
+    const { stdout } = await execFileAsync('git', args, { cwd, maxBuffer: PROCESS_MAX_BUFFER });
+    return stdout.trim();
+  } catch (error) {
+    if (isBufferOverflow(error)) throw new Error(bufferOverflowMessage(`git ${args.join(' ')}`), { cause: error });
+    throw error;
+  }
 }
 
 // Map<caminho relativo, OID do blob> do HEAD
-async function gitBlobOids(targetDir) {
+export async function gitBlobOids(targetDir) {
   const out = await git(targetDir, ['ls-tree', '--full-name', '-r', 'HEAD']);
   const oids = new Map();
   for (const line of out.split('\n')) {

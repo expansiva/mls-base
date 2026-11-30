@@ -6,6 +6,7 @@
 
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { bufferOverflowMessage, isBufferOverflow, PROCESS_MAX_BUFFER } from './processLimits.mjs';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -71,7 +72,9 @@ export function checkBaseKey(parts) {
 }
 
 function git(dir, args) {
-  return spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+  const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8', maxBuffer: PROCESS_MAX_BUFFER });
+  if (isBufferOverflow(result.error)) throw new Error(bufferOverflowMessage(`git ${args.join(' ')}`), { cause: result.error });
+  return result;
 }
 
 /** `null` when the directory is not a git checkout with HEAD. */

@@ -22,6 +22,7 @@
 
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
+import { bufferOverflowMessage, isBufferOverflow, PROCESS_MAX_BUFFER } from './processLimits.mjs';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -103,8 +104,9 @@ async function processProject(mlsCiDir, id, distDir) {
   const result = spawnSync(
     process.execPath,
     ['-e', `require(${JSON.stringify(runner)}).runProcessCss(${JSON.stringify(id)}).catch((e)=>{console.error(e.message);process.exit(1);})`],
-    { cwd: stage, stdio: ['inherit', 'pipe', 'inherit'], encoding: 'utf8' },
+    { cwd: stage, stdio: ['inherit', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: PROCESS_MAX_BUFFER },
   );
+  if (isBufferOverflow(result.error)) throw new Error(bufferOverflowMessage(`mls-ci runProcessCss mls-${id}`));
   if (result.status !== 0) throw new Error(`mls-ci runProcessCss failed for mls-${id}`);
 
   // write back only the files mls-ci actually changed

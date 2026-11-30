@@ -4,6 +4,7 @@
 // step once with tsc. A type error is a finished run and does not fall back.
 
 import { spawnSync } from 'node:child_process';
+import { PROCESS_MAX_BUFFER } from './processLimits.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -113,7 +114,8 @@ export function runTsCompiler(args, opts) {
   const chosen = resolveTsCompiler(opts.root, opts.env ?? process.env, spawn);
   log(`ts compiler: ${chosen.name} ${chosen.version} (${chosen.why})`);
 
-  const run = (choice) => spawn(choice.bin, args, { cwd, encoding: 'utf8' });
+  // tsc prints one line per error, and per file with --listFiles: the output grows with the project (rt346).
+  const run = (choice) => spawn(choice.bin, args, { cwd, encoding: 'utf8', maxBuffer: PROCESS_MAX_BUFFER });
   const first = run(chosen);
   if (chosen.name !== 'tsrs' || !died(first)) {
     return { ...first, compiler: { bin: chosen.bin, name: chosen.name, version: chosen.version }, fellBack: false };

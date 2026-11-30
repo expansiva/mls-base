@@ -20,6 +20,7 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runTsCompiler } from '../tsCompiler.mjs';
+import { bufferOverflowMessage, isBufferOverflow } from '../processLimits.mjs';
 
 export const DECL_PARTS_DIR = join('preBuild', 'types', 'parts');
 
@@ -43,7 +44,9 @@ function runTsc(root, tsconfigPath, log, label, { tolerant = false, quietOutput 
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
   const errors = countTscErrors(output);
   if (result.error || result.status === null || result.signal) {
-    const reason = result.signal ?? result.error?.message ?? 'no exit status';
+    const reason = isBufferOverflow(result.error)
+      ? bufferOverflowMessage(`tsc -p ${tsconfigPath}`)
+      : (result.signal ?? result.error?.message ?? 'no exit status');
     log('compile', `ERROR: tsc (${label}) did not finish: ${reason}`);
     throw new Error(`tsc (${label}) did not finish: ${reason}`);
   }

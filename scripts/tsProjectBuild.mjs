@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const MLS_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 import { readTypeCheckPolicy, summarizeTscOutput, verdictFor } from './typeCheckPolicy.mjs';
+import { PROCESS_MAX_BUFFER } from './processLimits.mjs';
 
 const LAYERS = /** @type {const} */ (['l1', 'l2']);
 const STATIC_IMPORT_RE = /(?:from|import)\s+['"]\/_(\d+)_\/(l[12])\//g;
@@ -248,7 +249,7 @@ function defaultSpawnTsc(root, tsconfigPath) {
     ? ['-l', process.execPath, tscBin, '-b', tsconfigPath, '--pretty', 'false', '--verbose']
     : [tscBin, '-b', tsconfigPath, '--pretty', 'false', '--verbose'];
   const cmd = useTime ? timeBin : process.execPath;
-  const result = spawnSync(cmd, args, { cwd: root, encoding: 'utf8' });
+  const result = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', maxBuffer: PROCESS_MAX_BUFFER });
   const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
   const rss = /([\d]+)\s+maximum resident set size/.exec(output);
   const fatal = Boolean(result.signal)

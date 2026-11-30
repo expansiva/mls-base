@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createFileInfo } from './fileInfo.mjs';
+import { createFileInfo, gitBlobOids } from './fileInfo.mjs';
 
 const LEVELS = ['l2'];
 const KEPT = '2020-01-01T00:00:00.000Z';
@@ -142,4 +142,33 @@ test('rt193: sem inventário anterior, todo update_at vem do git, na ordem dos a
   } finally {
     rmSync(targetDir, { recursive: true, force: true });
   }
+});
+
+test('rt346: the git listing may pass 1 MiB — the limit is the PROCESS_MAX_BUFFER, not the default of the runtime', async () => {
+  const targetDir = mkdtempSync(join(tmpdir(), 'fileinfo-big-'));
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: targetDir });
+    // 4.000 paths of ~300 characters: the `ls-tree -r HEAD` output is over the 1 MiB default
+    const dir = join(targetDir, 'l2', 'x'.repeat(120), 'y'.repeat(120));
+    mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 4000; i += 1) writeFileSync(join(dir, `file${i}.ts`), `${i}\n`);
+    execFileSync('git', ['add', '-A'], { cwd: targetDir });
+    execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'big'], { cwd: targetDir });
+    const listed = execFileSync('git', ['ls-tree', '--full-name', '-r', 'HEAD'], { cwd: targetDir, maxBuffer: 64 * 1024 * 1024 }).length;
+    assert.ok(listed > 1024 * 1024, `the fixture must pass 1 MiB (was ${listed})`);
+    const oids = await gitBlobOids(targetDir);
+    assert.equal(oids.size, 4000, 'every file of the listing is read');
+  } finally {
+    rmSync(targetDir, { recursive: true, force: true });
+  }
+});
+
+test('rt346: an overflow names the command and the limit', async () => {
+  const { bufferOverflowMessage, isBufferOverflow, PROCESS_MAX_BUFFER } = await import('../processLimits.mjs');
+  assert.equal(isBufferOverflow({ code: 'ENOBUFS' }), true);
+  assert.equal(isBufferOverflow({ code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', message: 'stdout maxBuffer length exceeded' }), true);
+  assert.equal(isBufferOverflow(new Error('boom')), false);
+  assert.ok(PROCESS_MAX_BUFFER >= 16 * 1024 * 1024);
+  const message = bufferOverflowMessage('git ls-tree --full-name -r HEAD');
+  assert.ok(message.includes('git ls-tree --full-name -r HEAD') && message.includes(String(PROCESS_MAX_BUFFER)));
 });
