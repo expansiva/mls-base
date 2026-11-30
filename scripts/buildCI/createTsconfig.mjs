@@ -15,7 +15,9 @@ import { join } from 'node:path';
 // dependência não declarada (resolveDeps.scanImportRefs) tem de varrer
 // exatamente o mesmo conjunto: reprovar por um import que nunca é compilado é
 // um finding impossível — e ele ABORTA o build antes do tsc rodar.
-export const COMPILE_EXCLUDES = ['**/node_modules', '**/*.spec.ts', '**/*.test.ts', '**/nodejs*', '**/fixtures/**/*.ts'];
+// `l4/<mod>/pipeline/**` é o histórico do New Release (milhares de .ts, nunca embarcados): fora do programa.
+// Só o `pipeline/` sob `l4/<mod>/`; o l4 vivo (`l4/<mod>/ontology`…) continua checado.
+export const COMPILE_EXCLUDES = ['**/node_modules', '**/*.spec.ts', '**/*.test.ts', '**/nodejs*', '**/fixtures/**/*.ts', '**/l4/*/pipeline/**/*.ts'];
 
 export async function createTsconfigs({ stageRoot, targetId, projects, log }) {
   // /_<x>_/* -> ./project/_<x>_/* para todo projeto do fechamento (alvo incluso)

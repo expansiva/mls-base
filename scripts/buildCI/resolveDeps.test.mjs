@@ -236,6 +236,23 @@ test('o guard varre o MESMO conjunto que o compile — teste, nodejs* e fixtures
   }
 });
 
+test('rt345: l4/<mod>/pipeline/** (histórico do New Release) fica fora; l4 vivo e l2/**/pipeline ficam dentro', async () => {
+  const { COMPILE_EXCLUDES } = await import('./createTsconfig.mjs');
+  assert.ok(COMPILE_EXCLUDES.includes('**/l4/*/pipeline/**/*.ts'));
+  const root = mkdtempSync(join(tmpdir(), 'scan-pipe-'));
+  try {
+    const project = join(root, 'mls-102047');
+    for (const dir of ['l4/slack/pipeline/changes/c1', 'l4/slack/ontology', 'l2/slack/pipeline']) mkdirSync(join(project, dir), { recursive: true });
+    writeFileSync(join(project, 'l4', 'slack', 'pipeline', 'changes', 'c1', 'x.defs.ts'), "import { a } from '/_102033_/l2/a.js';\n");
+    writeFileSync(join(project, 'l4', 'slack', 'ontology', 'x.defs.ts'), "import { b } from '/_102034_/l2/b.js';\n");
+    writeFileSync(join(project, 'l2', 'slack', 'pipeline', 'y.ts'), "import { c } from '/_102035_/l2/c.js';\n");
+    const hits = await scanImportRefs(project, ['l2', 'l4']);
+    assert.deepEqual([...hits.keys()].sort(), ['102034', '102035'], 'o histórico do l4 não entra no guard; o l4 vivo e o l2 entram');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('import dentro de template literal é TEXTO (skill de agente), não dependência', async () => {
   const root = mkdtempSync(join(tmpdir(), 'scan3-'));
   try {

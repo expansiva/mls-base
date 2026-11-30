@@ -167,10 +167,13 @@ export function stripTemplateLiterals(source) {
 }
 
 function isExcludedFromCompile(relPath) {
-  const name = relPath.split('/').pop() ?? '';
+  const segments = relPath.split('/');
+  const name = segments.pop() ?? '';
   return name.endsWith('.test.ts')
     || name.endsWith('.spec.ts')
-    || relPath.split('/').some((segment) => segment.startsWith('nodejs') || segment === 'fixtures');
+    || segments.some((segment) => segment.startsWith('nodejs') || segment === 'fixtures')
+    // histórico do New Release: l4/<mod>/pipeline/** (createTsconfig.COMPILE_EXCLUDES)
+    || (segments[0] === 'l4' && segments[2] === 'pipeline');
 }
 
 // `/_<id>_/` só conta quando é ESPECIFICADOR DE MÓDULO — o que o tsc de facto
