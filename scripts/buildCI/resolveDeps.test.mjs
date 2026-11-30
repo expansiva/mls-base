@@ -248,6 +248,12 @@ test('rt345: l4/<mod>/pipeline/** (histórico do New Release) fica fora; l4 vivo
     writeFileSync(join(project, 'l2', 'slack', 'pipeline', 'y.ts'), "import { c } from '/_102035_/l2/c.js';\n");
     const hits = await scanImportRefs(project, ['l2', 'l4']);
     assert.deepEqual([...hits.keys()].sort(), ['102034', '102035'], 'o histórico do l4 não entra no guard; o l4 vivo e o l2 entram');
+
+    // um arquivo `nodejs*.ts` (o NOME, não só a pasta) segue fora do guard, como no compile, ao lado do pipeline
+    writeFileSync(join(project, 'l2', 'slack', 'nodejsHost.ts'), "import { d } from '/_100111_/l2/w.js';\n");
+    writeFileSync(join(project, 'l4', 'slack', 'pipeline', 'changes', 'c1', 'nodejsX.ts'), "import { e } from '/_100112_/l2/w.js';\n");
+    const again = await scanImportRefs(project, ['l2', 'l4']);
+    assert.deepEqual([...again.keys()].sort(), ['102034', '102035'], 'nodejs*.ts (arquivo) e pipeline continuam fora');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

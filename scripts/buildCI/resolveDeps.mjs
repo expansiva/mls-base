@@ -168,7 +168,7 @@ export function stripTemplateLiterals(source) {
 
 function isExcludedFromCompile(relPath) {
   const segments = relPath.split('/');
-  const name = segments.pop() ?? '';
+  const name = segments[segments.length - 1] ?? '';
   return name.endsWith('.test.ts')
     || name.endsWith('.spec.ts')
     || segments.some((segment) => segment.startsWith('nodejs') || segment === 'fixtures')
