@@ -42,6 +42,10 @@ Cross-cutting:
   or changing a generated test case** — the case format is a single BFF call, not a script.
 - [`collab_messages.md`](collab_messages.md) — the task/step engine the agents run on.
 - [`modelTypes.md`](modelTypes.md) — model preference per prompt. The alias `decision` is not one of those markers; see [`model_decision.md`](model_decision.md).
+- [`configuration.md`](../mls-102020/l2/aura/molecules/skills/configuration.md) (lives next to the groups, in `mls-102020`) — a molecule group's `configuration.ts`: the design-time
+  properties (Properties tab) and the `slotOrder` (which slots reorder, which move in pairs). **Read
+  before creating a group, adding a molecule to one, or renaming a slot or property.**
+- [`studioTour.md`](studioTour.md) — adding a guided tour ("primeiros passos") to a Studio panel: the common engine in `mls-102027/l2/tour`, the tours and their words in the owner project's `tour/` folder, the `data-tour` marks, the "?" component, the offer, chaining a knob into the editor it opens, the test, and the traps already paid for.
 - [`mlsProjectsArch.md`](mlsProjectsArch.md) — project layout in production; three implementations of the mls lib surface (cfe / host CLI / runtime VM).
 - [`browserLocal.md`](browserLocal.md) — browsing/clicking a screen from Codex or Claude Code on the Mac: `pnpm run browser -- -s=<client>-<id> …` (Playwright CLI + Chromium; never branded Google Chrome or a human profile); setup once, named session, read only the region you need.
 - [`publishLima.md`](publishLima.md) — publishing an app to lima: changed dependencies go along as working-tree snapshots, what the local lock protects and what to check first (dirty app/deps, `.collab-msg.lock`).
