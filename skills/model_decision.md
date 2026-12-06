@@ -11,7 +11,11 @@ An agent that runs through collab-messages sends only chat prompts, so it uses `
   "questions": [ { "id": "intent", "instructions": "What does the user want?", "options": ["question", "command", "complaint", "other"] } ] }
 ```
 
-The answer is the message text, a JSON string: `{ "answers": [ { "id", "index", "confidence", "probabilities" } ] }`. A question that failed is `{ "id", "index": null, "error" }`, and the whole answer then carries `"partial": true`. The same limits and the same errors as `/v1/decisions` apply, and `usage` has `prompt_tokens`, `completion_tokens` and `cost_charged`, which collab-messages writes on the task. Rules of this path:
+The answer is the message text, a JSON string: `{ "answers": [ { "id", "index", "confidence", "probabilities" } ] }`. A question that failed is `{ "id", "index": null, "error" }`, and the whole answer then carries `"partial": true`. The same limits and the same errors as `/v1/decisions` apply, and `usage` has `prompt_tokens`, `completion_tokens` and `cost_charged`. The charge itself is made by collab-llm (organization credit, `credit_transactions` and `request_events.cost_charged`, one per part, only when the cost is above 0). collab-messages adds `cost_charged` to the task cost rounded to 4 decimals, so one call of a few questions (about US$ 0.00001 each) shows `interaction.cost = 0` on the task (06/12/2026, l1_d1_419).
+
+The agent reads `answers` from the message content. The orchestrator does not recognize this reply as a step: it wraps it as `{"type":"result","result":"Error, step type not recognized","status":"failed",…}` with `answers` intact, and the task still ends `done`. Do not add a step from this reply (`add-step` without its required fields is 409). Measured 06/12/2026, l1_d1_419.
+
+Rules of this path:
 - No stream: `stream: true` is 400 `llm.decision.chat_stream`.
 - A last user message that is not a JSON object with `state` and `questions` is 400 `llm.decision.invalid_prompt`.
 - The system text, `temperature`, `tools`, `response_format` and `x-ensure-json` are ignored: the content is already JSON.
