@@ -86,6 +86,6 @@ When at least one part returns and another fails, the HTTP status stays 200 and 
 | Some parts fail | 200 with `partial: true` and `error` on those questions |
 | Provider 400 | forwarded, no alternate |
 
-Organization credit and the rate limiter run once, at the start of the request. Tokens from every part are counted against that limiter. Each part is billed on its own and writes its own `request_event`, all of them carrying the same `blockId`. Billing uses the provider-reported `usage.cost`, charged like chat (the OpenRouter fee the chat path already applies, times the organization commission). `usage` in the response is token counts only.
+Organization credit and the rate limiter run once, at the start of the request. Tokens from every part are counted against that limiter. Each part is billed on its own and writes its own `request_event`, all of them carrying the same `blockId`. Billing uses the provider-reported `usage.cost`, charged like chat (the OpenRouter fee the chat path already applies, times the organization commission). `usage` in the response has `inputTokens`, `outputTokens` and `cost_charged` (the sum charged for every part).
 
 A part returns in about 0.4–0.7 s. A block of a few hundred questions, split and run together, returns in a few seconds. Cost is about US$ 0.00001 per question before commission. The part deadline and the block deadline stay well above that.
