@@ -45,9 +45,9 @@ type ModelType =
 `agent` is an accepted alias, like `code`. The `agentAssistant` prompts have used `agent` since 27/10/2026.
 Wagner, 03/11/2026: "o alias 'code' e 'agent' são dois alias aceito, sem problemas".
 
-## Alias `decision` (not a chat `modelType`)
+## Alias `decision` (a chat `modelType`, with the JSON in the prompt)
 
-`decision` is a registry alias (`models.mode = 'decision'`), called with `POST /v1/decisions`. It is not a value of the `<!-- modelType: … -->` marker and it is not accepted on `/chat/completions` (404 `llm.model.alias_not_found`). How to call it, the limits, and what to do with a refusal or a low confidence are in [`model_decision.md`](model_decision.md). The agent-side call in collab-messages does not exist yet.
+`decision` is a registry alias (`models.mode = 'decision'`). An agent uses it through the task prompt: `<!-- modelType: decision -->` in the system message and, in the last user message, only the JSON `{ "state": {…}, "questions": [ … ] }`. The answer comes back as the message text, a JSON `{ "answers": [ … ] }`, and collab-messages records the cost and tokens of the task from `usage` as it does for any chat call. The same alias is also called directly with `POST /v1/decisions`. Both paths run the same code in collab-llm. It does not stream. How to write the prompt, the answer shape, the limits, and what to do with a refusal or a low confidence are in [`model_decision.md`](model_decision.md).
 
 ## Optional prompt markers
 

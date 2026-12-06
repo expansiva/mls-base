@@ -2,7 +2,22 @@
 
 `decision` picks an option index. It does not write text. Use it to validate or classify a case (for example a chat message) before calling a large chat model. The caller decides whether to call it.
 
-The call from an agent inside collab-messages does not exist yet. That work belongs to the collabMessages queue. Do not invent a helper: until that queue ships one, the only contract is `POST /v1/decisions` on collab-llm, with the same authorization as chat.
+## From an agent: the task prompt
+
+An agent that runs through collab-messages sends only chat prompts, so it uses `decision` as a chat call: `<!-- modelType: decision -->` in the system message, and as the **last user message** only this JSON (the same `state` and `questions` as `POST /v1/decisions`; `state` may be an object or a string of JSON):
+
+```json
+{ "state": { "message": "cancela meu pedido 123", "channel": "chat" },
+  "questions": [ { "id": "intent", "instructions": "What does the user want?", "options": ["question", "command", "complaint", "other"] } ] }
+```
+
+The answer is the message text, a JSON string: `{ "answers": [ { "id", "index", "confidence", "probabilities" } ] }`. A question that failed is `{ "id", "index": null, "error" }`, and the whole answer then carries `"partial": true`. The same limits and the same errors as `/v1/decisions` apply, and `usage` has `prompt_tokens`, `completion_tokens` and `cost_charged`, which collab-messages writes on the task. Rules of this path:
+- No stream: `stream: true` is 400 `llm.decision.chat_stream`.
+- A last user message that is not a JSON object with `state` and `questions` is 400 `llm.decision.invalid_prompt`.
+- The system text, `temperature`, `tools`, `response_format` and `x-ensure-json` are ignored: the content is already JSON.
+- It is the same code as `/v1/decisions` (one `request_event` per part, same credit and rate limit gate). Do not call the provider by hand.
+
+Outside an agent, call `POST /v1/decisions` directly, with the same authorization as chat.
 
 Swapping the underlying model is an admin registration (`models.mode = 'decision'`). A new database is seeded with the alias `decision` (OpenRouter, `typesafe/jev-1.14`); in an existing environment the alias is registered in the admin, with the same fields. An alias with another `mode` is 404 `llm.model.alias_not_found` on this route. A provider with no decision adapter is 502 `llm.decision.provider_unsupported` and is not sent to chat.
 
