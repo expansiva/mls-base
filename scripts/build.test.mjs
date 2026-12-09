@@ -13,6 +13,7 @@ import {
   collectProjectTsFiles,
   RES_EXT,
   RES_SEGMENTS,
+  assertLocalDistImportsResolve,
   rewriteAbsoluteImportSource,
   rewriteLocalDistAbsoluteImports,
   setProjectRoot,
@@ -277,6 +278,29 @@ test('rewrite: log counts completed specifiers', async (t) => {
     assert.match(out, /contracts\.js/);
     assert.match(out, /doesNotExist['"]/);
     assert.doesNotMatch(out, /doesNotExist\.js/);
+  });
+});
+
+test('unresolved import: leftover absolute l4 import points at moduleEventsIndex.js', async () => {
+  const from = join(
+    '_102034_',
+    'l1',
+    'server',
+    'layer_1_external',
+    'events',
+    'moduleEventsIndex.js',
+  );
+  await withLocalDist({
+    [from]: "import { platform } from '/_102034_/l4/ontology/platform.defs.js';\n",
+    [join('_102034_', 'l4', 'ontology', 'platform.defs.js')]: 'export const platform = {};\n',
+  }, async (localDist) => {
+    await assert.rejects(
+      () => assertLocalDistImportsResolve(localDist),
+      (err) => {
+        assert.match(err.message, /moduleEventsIndex\.js → \/_102034_\/l4\/ontology\/platform\.defs\.js/);
+        return true;
+      },
+    );
   });
 });
 

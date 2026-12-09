@@ -593,6 +593,36 @@ export async function rewriteLocalDistAbsoluteImports(localDist = LOCAL_DIST) {
   return { rewritten, completed };
 }
 
+// Leftover check: any `/_<id>_/...` specifier, whatever the level segment, so the gate does not
+// depend on the segment list the rewrite handles.
+function makeLeftoverAbsRe() {
+  return /(?<prefix>\b(?:from|import)\s+["']|\b(?:import|require)\s*\(\s*["'])(?<spec>\/_\d+_\/[^"']+)(?<suffix>["'](?:\s*\))?)/gu;
+}
+
+function specsIn(source, re) {
+  const specs = [];
+  for (const match of source.matchAll(re)) specs.push(match.groups.spec);
+  return specs;
+}
+
+export async function assertLocalDistImportsResolve(localDist = LOCAL_DIST) {
+  const jsFiles = (await walkFiles(localDist)).filter((file) => extname(file) === '.js');
+  const lines = [];
+  for (const file of jsFiles) {
+    const source = await readFile(file, 'utf8');
+    const relFile = toPosix(relative(localDist, file));
+    // Test files are not loaded by the server.
+    if (relFile.includes('.test.')) continue;
+    for (const spec of specsIn(source, makeLeftoverAbsRe())) {
+      lines.push(`${relFile} → ${spec}`);
+    }
+  }
+  if (lines.length > 0) {
+    throw new Error(['Unresolved imports in dist/local.', ...lines].join('\n'));
+  }
+  log(`no leftover absolute imports (${jsFiles.length} js file(s) in dist/local)`);
+}
+
 // The cache keeps the compiler output. dist/local receives core, l1 and l2,
 // then the import rewrite. l4 stays in the cache for the browser zip.
 async function copyEmittedProject(id, dir) {
@@ -722,6 +752,7 @@ async function buildServer(ids, clientId, { release = false } = {}) {
   await timeStage('buildServer.copyContractSources', async () => {
     log(`copied ${await copyContractSources(ids, LOCAL_DIST)} L2 contract source(s) to dist/local`);
   });
+  await timeStage('buildServer.checkImports', () => assertLocalDistImportsResolve(LOCAL_DIST));
 }
 
 // ── web build (dist/web) ─────────────────────────────────────────────────────
