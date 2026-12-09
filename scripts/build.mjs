@@ -77,7 +77,7 @@ export const RES_EXT = new Set([
 // Matches every form of project specifier in emitted JS:
 //   from '/_..._/...'  | import '/_..._/...'  | import('/_..._/...')  | require('/_..._/...')
 const ABS_IMPORT_RE =
-  /(?<prefix>\b(?:from|import)\s+["']|\b(?:import|require)\s*\(\s*["'])(?<spec>\/_\d+_\/(?:core|l1|l2)\/[^"']+)(?<suffix>["'](?:\s*\))?)/gu;
+  /(?<prefix>\b(?:from|import)\s+["']|\b(?:import|require)\s*\(\s*["'])(?<spec>\/_\d+_\/(?:core|l\d)\/[^"']+)(?<suffix>["'](?:\s*\))?)/gu;
 const KNOWN_SPEC_EXT = /\.(?:d\.ts|defs\.ts|ts|tsx|js|jsx|mjs|cjs|json|css|less|html|node)$/u;
 
 function log(msg) {

@@ -166,6 +166,36 @@ test('rewrite: specifier with .js stays intact', () => {
   });
 });
 
+test('rewrite: l4 absolute specifier becomes a relative path', () => {
+  const from = join(
+    '_102034_',
+    'l1',
+    'server',
+    'layer_1_external',
+    'events',
+    'moduleEventsIndex.js',
+  );
+  const target = join('_102034_', 'l4', 'ontology', 'platform.defs.js');
+  withLocalDist({
+    [from]: "import { platform } from '/_102034_/l4/ontology/platform.defs.js';\n",
+    [target]: 'export const platform = {};\n',
+  }, (localDist) => {
+    const fromFile = join(localDist, from);
+    const { updated, completed } = rewriteAbsoluteImportSource(
+      readFileSync(fromFile, 'utf8'),
+      fromFile,
+      localDist,
+    );
+    assert.equal(completed, 0);
+    const match = updated.match(/from ['"]([^'"]+)['"]/);
+    assert.ok(match);
+    assert.equal(resolve(dirname(fromFile), match[1]), join(localDist, target));
+    assert.match(match[1], /^(?:\.\.\/)+l4\/ontology\/platform\.defs\.js$/);
+    assert.doesNotMatch(updated, /from ['"]\/_102034_/);
+    assert.doesNotMatch(updated, /platform\.defs\.js\.js/);
+  });
+});
+
 test('rewrite: extensionless + existing .js target gains .js', () => {
   withLocalDist({
     [REWRITE_FROM]: "import { listAtendente } from '/_102052_/l1/controleChamados/layer_2_application/usecases/listAtendente';\n",
