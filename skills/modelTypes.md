@@ -47,7 +47,7 @@ Wagner, 03/11/2026: "o alias 'code' e 'agent' são dois alias aceito, sem proble
 
 ## Alias `reasoning_high` (accepted, 14/12/2026)
 
-`reasoning_high` is a registry alias. It is accepted as a `modelType` marker for an agent whose owner chose it after measuring it against `reasoning`. The first agent to use it is `agentDefsL1v2`, decided by the lider on 14/12/2026 after a same-code comparison.
+`reasoning_high` is a registry alias. It is accepted as a `modelType` marker for an agent whose owner chose it after measuring it against `reasoning`. The first agent to use it is `agentDefsL1` (então chamado `agentDefsL1v2`), decided by the lider on 14/12/2026 after a same-code comparison.
 
 Measured on 14/12/2026, on the 15 routes of one module:
 
