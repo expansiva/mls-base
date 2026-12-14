@@ -45,6 +45,21 @@ type ModelType =
 `agent` is an accepted alias, like `code`. The `agentAssistant` prompts have used `agent` since 27/10/2026.
 Wagner, 03/11/2026: "o alias 'code' e 'agent' são dois alias aceito, sem problemas".
 
+## Alias `reasoning_high` (accepted, 14/12/2026)
+
+`reasoning_high` is a registry alias. It is accepted as a `modelType` marker for an agent whose owner chose it after measuring it against `reasoning`. The first agent to use it is `agentDefsL1v2`, decided by the lider on 14/12/2026 after a same-code comparison.
+
+Measured on 14/12/2026, on the 15 routes of one module:
+
+| Alias | Calls | Model that answered | Time per route call | Output tokens per call | Cost per call (USD) | Wall time |
+|---|---|---|---|---|---|---|
+| `reasoning_high` | 73 | `gpt-6.2-sol`, as primary, with no fallback | ~33 s | ~2.7k | ~0.06 | ~23 min |
+| `reasoning` | 14 | `deepseek-v4-pro` | ~6.5 min | ~39k | ~0.16 | 104 min |
+
+In the `reasoning` run, the other 56 calls fell back to `gpt-6.2-sol`. That happened after an `HTTP 402` from the primary.
+
+This table is a measurement, not a guarantee of the registry: the model behind an alias can change. An agent that uses an alias must record the model that answered each call (`provider: … model:` in the step trace). A fallback must never be silent in its report.
+
 ## Alias `decision` (a chat `modelType`, with the JSON in the prompt)
 
 `decision` is a registry alias (`models.mode = 'decision'`). An agent uses it through the task prompt: `<!-- modelType: decision -->` in the system message and, in the last user message, only the JSON `{ "state": {…}, "questions": [ … ] }`. The answer comes back as the message text, a JSON `{ "answers": [ … ] }`, and collab-messages records the cost and tokens of the task from `usage` as it does for any chat call. The same alias is also called directly with `POST /v1/decisions`. Both paths run the same code in collab-llm. It does not stream. How to write the prompt, the answer shape, the limits, and what to do with a refusal or a low confidence are in [`model_decision.md`](model_decision.md).
