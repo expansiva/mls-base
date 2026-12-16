@@ -45,18 +45,20 @@ type ModelType =
 `agent` is an accepted alias, like `code`. The `agentAssistant` prompts have used `agent` since 27/10/2026.
 Wagner, 03/11/2026: "o alias 'code' e 'agent' são dois alias aceito, sem problemas".
 
-## Alias `reasoning_high` (accepted, 14/12/2026)
+## Alias `reasoning_high` (withdrawn, 16/12/2026)
 
-`reasoning_high` is a registry alias. It is accepted as a `modelType` marker for an agent whose owner chose it after measuring it against `reasoning`. The first agent to use it is `agentDefsL1` (then named `agentDefsL1v2`), decided by the lider on 14/12/2026 after a same-code comparison.
+Do not use `reasoning_high` as a `modelType` marker. Use `reasoning` and, for a complex task, add `<!-- reasoningEffort: high -->` (accepted values: max, xhigh, high, medium, low, minimal, none). Wagner, 16/12/2026: "os agentes estão usando o alias 'reasoning_high' , que é um erro , deve usar 'reasoning', e o esforço se for coisas complexas".
 
-Measured on 14/12/2026, on the 15 routes of one module:
+History: the lider had accepted it for `agentDefsL1` on 14/12/2026 after the comparison below. Wagner, 16/12/2026, on that comparison: the `HTTP 402` (credit) was resolved and had not happened in the previous 24 hours, so it must not weigh in the estimate.
+
+Historical measurement, 14/12/2026, on the 15 routes of one module:
 
 | Alias | Calls | Model that answered | Time per route call | Output tokens per call | Cost per call (USD) | Wall time |
 |---|---|---|---|---|---|---|
 | `reasoning_high` | 73 | `gpt-6.2-sol`, as primary, with no fallback | ~33 s | ~2.7k | ~0.06 | ~23 min |
 | `reasoning` | 14 | `deepseek-v4-pro` | ~6.5 min | ~39k | ~0.16 | 104 min |
 
-In the `reasoning` run, the other 56 calls fell back to `gpt-6.2-sol`. That happened after an `HTTP 402` from the primary.
+In the `reasoning` run, the other 56 calls fell back to `gpt-6.2-sol` after an `HTTP 402` (credit) from the primary; that was resolved by 16/12/2026. The `reasoning` cost per call above comes only from the 14 calls `deepseek-v4-pro` answered: cheaper per token, but about 14× more output tokens per call.
 
 This table is a measurement, not a guarantee of the registry: the model behind an alias can change. An agent that uses an alias must record the model that answered each call (`provider: … model:` in the step trace). A fallback must never be silent in its report.
 
