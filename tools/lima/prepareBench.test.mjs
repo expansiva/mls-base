@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -22,7 +22,7 @@ function write(file, body) {
 function benchTree(options = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'prepare-bench-'));
   const copy = options.l4 ? sourceCopy(options.l4.steps) : null;
-  const remote = path.join(root, 'vm');
+  const remote = options.slotPath ? path.join(root, options.slotPath) : path.join(root, 'vm');
   const release = path.join(remote, 'releases', 'rel-a');
   const cm = path.join(root, 'cm');
   write(path.join(remote, '.env'), 'PGUSER=bench_user\nPGPASSWORD=bench_secret\nPGHOST=127.0.0.1\nPGPORT=5432\n');
@@ -251,6 +251,67 @@ test('without onboarding the seed gets every person type of the project from its
   assert.equal(receipt.seed.companyMdmId, 'co-1');
   assert.deepEqual(Object.keys(receipt.seed.personas), ['responsavel', 'membro', 'semPapel']);
 });
+
+const SHARED_BENCH_BASE = '/data/mls-base';
+const PROJECT_BENCH_BASE = '/data/app102047/mls-base';
+
+for (const { slotPath, envTree, refInSlot, name } of [
+  { slotPath: PROJECT_BENCH_BASE, envTree: '0', refInSlot: true, name: 'project slot with shared environment' },
+  { slotPath: SHARED_BENCH_BASE, envTree: '1', refInSlot: true, name: 'shared slot with project environment' },
+  { slotPath: PROJECT_BENCH_BASE, envTree: '0', refInSlot: false, name: 'project slot with the ref only in the shared repo' },
+]) {
+  test(`--no-alpha uses the served slot: ${name}`, async (t) => {
+    const tree = benchTree({ slotPath, noOnboarding: true, organization: true, l4: L4(ORG_FILES) });
+    const other = sourceCopy([{ 'l4/modA/access.defs.ts': accessDefs(['Other']) }]);
+    t.after(() => [tree.root, tree.appRoot, other.root].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+    const slotRepo = path.join(realpathSync(tree.remote), 'mls-102047');
+    const neighborBase = slotPath === PROJECT_BENCH_BASE ? SHARED_BENCH_BASE : PROJECT_BENCH_BASE;
+    const neighborRepo = path.join(tree.root, neighborBase, 'mls-102047');
+    mkdirSync(neighborRepo, { recursive: true });
+    cpSync(refInSlot ? tree.appRoot : other.root, slotRepo, { recursive: true });
+    cpSync(refInSlot ? other.root : tree.appRoot, neighborRepo, { recursive: true });
+
+    const logFile = path.join(tree.root, 'log.ndjson');
+    const box = harness(tree, logFile);
+    const gitReads = [];
+    const seedArgs = [];
+    const run = () => box.run('migrate', {
+      appRoot: undefined,
+      noAlpha: true,
+      env: { LIMA_PROJECT_TREE: envTree },
+      runGit(repo, args) {
+        gitReads.push({ repo, args });
+        // Resolve VM-style paths within the fixture, including any lookup driven by the environment.
+        const cwd = repo.startsWith('/data/') ? path.join(tree.root, repo) : repo;
+        return spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+      },
+      runSeed({ argv }) {
+        seedArgs.push(argv);
+        return { manifestFile: '/etc/collab/local-tests/102047.json', manifest: { ...manifest(), noAlpha: true } };
+      },
+    });
+
+    if (refInSlot) {
+      const receipt = await run();
+      assert.equal(receipt.ready, true);
+      assert.deepEqual(receipt.benchMode, { noAlpha: true });
+      assert.deepEqual(receipt.seed.memberRoles, ['modA.Alpha', 'modC.Gamma', 'modC.Alpha']);
+      assert.equal(seedArgs.flat().includes('--no-alpha'), true);
+      assert.equal(seedArgs.flat().includes('modA.Alpha'), true);
+    } else {
+      await assert.rejects(run, /--no-alpha needs a seeded bench/);
+      assert.deepEqual(box.order, []);
+      assert.deepEqual(readLog(logFile), []);
+      assert.deepEqual(seedArgs, []);
+    }
+
+    assert.ok(gitReads.length > 0);
+    assert.deepEqual([...new Set(gitReads.map(({ repo }) => repo))], [slotRepo]);
+    const { versionRef } = JSON.parse(readFileSync(path.join(tree.release, 'release.json'), 'utf8'));
+    assert.deepEqual(gitReads[0].args, ['cat-file', '-e', `${versionRef}^{commit}`]);
+  });
+}
 
 test('the roles are read at the release versionRef, not at a later commit of the source copy', async () => {
   const later = { 'l4/modA/access.defs.ts': accessDefs(['Changed']), 'l4/modC/access.defs.ts': accessDefs(['Gamma']) };
@@ -502,6 +563,7 @@ test('seed writes the manifest through the real runOnVm fs', async () => {
   const mdm = {
     organizationKey: 'org-bench',
     companyMdmId: 'company-1',
+    cmOrgId: 'fixture-org',
     personas: [
       { alias: 'responsavel', email: 'responsavel.102047@runtime.test', name: 'Bench responsible', sub: 'local-test:102047:responsavel', personMdmId: 'mdm-r' },
       { alias: 'membro', email: 'membro.102047@runtime.test', name: 'Bench member', sub: 'local-test:102047:membro', personMdmId: 'mdm-m' },
@@ -538,6 +600,7 @@ test('seed writes the manifest through the real runOnVm fs', async () => {
   assert.equal(existsSync(file), true);
   const saved = JSON.parse(readFileSync(file, 'utf8'));
   assert.equal(saved.companyMdmId, 'company-1');
+  assert.equal(saved.cmOrgId, 'fixture-org');
   assert.equal(saved.personas.responsavel.personMdmId, 'mdm-r');
   assert.equal(saved.personas.membro.cmUserId, 'cm-m');
   assert.equal(saved.personas.semPapel.cmUserId, 'cm-s');

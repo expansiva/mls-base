@@ -192,7 +192,9 @@ export function inspectSlot(runtimeRoot, projectId, fs) {
   if (!io.existsSync(cmSeed)) throw new Error('seedLocalTestCm.mjs is missing on the VM checkout');
   const envPath = path.join(remoteBase, '.env');
   if (!io.existsSync(envPath)) throw new Error('VM .env is missing; refusing to invent DATABASE_URL_TEST');
-  return { remoteBase, resolvedRoot, port, seedJs, cmSeed, envPath, origins: allowedOriginsFor(port) };
+  const projectFilesDirField = /\bCBE_PROJECT_FILES_DIR:\s*("(?:\\.|[^"\\])*")/u.exec(appText);
+  const projectFilesDir = projectFilesDirField ? JSON.parse(projectFilesDirField[1]) : undefined;
+  return { remoteBase, resolvedRoot, port, seedJs, cmSeed, envPath, projectFilesDir, origins: allowedOriginsFor(port) };
 }
 
 function personaByAlias(list, alias) {
@@ -227,7 +229,10 @@ export function buildManifest({ projectId, mdm, cm, cookieKey, origins, authorit
   }
   if (cm?.storagePrefix !== 'desenv_') throw new Error('cm fragment storagePrefix is not desenv_');
   if (!mdm?.organizationKey || !mdm?.companyMdmId) throw new Error('mdm fragment is missing organization or company');
-  const cmOrgId = `runtime-test:${id}`;
+  const cmOrgId = mdm.cmOrgId;
+  if (typeof cmOrgId !== 'string' || !cmOrgId.trim() || cmOrgId !== cmOrgId.trim()) {
+    throw new Error('mdm seed did not return the resolved CM organization');
+  }
   if (mdm.companyMdmId === cmOrgId) throw new Error('cmOrgId must not be the company id');
   if (typeof cookieKey !== 'string' || Buffer.byteLength(cookieKey) < 32) {
     throw new Error('cookieKey must be at least 32 bytes');
@@ -418,6 +423,7 @@ export function runOnVm(options) {
   const previous = readPrevious(manifestFile, fs);
   const databaseUrl = testDatabaseUrlFromEnvText(fs.readFileSync(slot.envPath, 'utf8'));
   const childEnv = { ...process.env, DATABASE_URL_TEST: databaseUrl };
+  if (slot.projectFilesDir !== undefined) childEnv.CBE_PROJECT_FILES_DIR = slot.projectFilesDir;
   let mdm;
   try {
     const seedArgs = ['node', slot.seedJs];

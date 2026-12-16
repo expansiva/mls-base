@@ -439,7 +439,7 @@ export async function prepareBench(input) {
     : await deriveMemberRoles({
       config,
       projectId,
-      appRoot: input.appRoot ?? path.join(projectMlsBase(projectId, input.env ?? process.env), `mls-${projectId}`),
+      appRoot: input.appRoot ?? path.join(slot.remoteBase, `mls-${projectId}`),
       versionRef: readReleaseStamp(slot.resolvedRoot, fs).versionRef,
       ...(input.runGit ? { run: input.runGit } : {}),
     });

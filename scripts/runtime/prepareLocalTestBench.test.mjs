@@ -25,6 +25,7 @@ function mdmFragment() {
   return {
     organizationKey: 'org-bench',
     companyMdmId: 'company-1',
+    cmOrgId: 'runtime-test:102047',
     personas: [
       {
         alias: 'responsavel',
@@ -185,7 +186,7 @@ test('102056 usa o seed sem papel de módulo', () => {
     const script = String(args[0]);
     if (script.endsWith('seedLocalTest.js')) {
       assert.equal(args.includes('--member-role'), false);
-      return { status: 0, stdout: `${JSON.stringify({ organizationKey: 'org-102056', companyMdmId: 'company-102056', personas })}\n`, stderr: '' };
+      return { status: 0, stdout: `${JSON.stringify({ organizationKey: 'org-102056', companyMdmId: 'company-102056', cmOrgId: 'runtime-test:102056', personas })}\n`, stderr: '' };
     }
     return {
       status: 0,
@@ -212,6 +213,29 @@ test('102056 usa o seed sem papel de módulo', () => {
   for (const alias of ['responsavel', 'membro', 'semPapel']) assert.deepEqual(result.manifest.personas[alias].authorities, []);
   assert.equal(result.manifestFile.endsWith('/102056.json'), true);
   rmSync(box.base, { recursive: true, force: true });
+});
+
+test('o manifesto usa o escopo resolvido pelo seed no diretório de projetos do slot', (t) => {
+  const box = fixture();
+  t.after(() => rmSync(box.base, { recursive: true, force: true }));
+  const projectFilesDir = path.join(box.base, 'project-files');
+  const app = path.join(box.base, 'pm2.apps.d', 'app2047.config.js');
+  writeFileSync(app, `${readFileSync(app, 'utf8')}CBE_PROJECT_FILES_DIR: ${JSON.stringify(projectFilesDir)},\n`);
+  const result = runOnVm({
+    argv: ['--project', '102047', '--runtime-root', box.release, '--cm-root', box.cmRoot, '--no-alpha'],
+    spawnSync: (bin, args, options) => {
+      if (String(args[0]).endsWith('seedLocalTest.js')) {
+        assert.equal(options.env.CBE_PROJECT_FILES_DIR, projectFilesDir);
+        return { status: 0, stdout: JSON.stringify({ ...mdmFragment(), cmOrgId: 'fixture-org' }) };
+      }
+      return { status: 0, stdout: JSON.stringify(cmFragment()) };
+    },
+    manifestDir: path.join(box.base, 'manifests'),
+  });
+  assert.equal(result.manifest.cmOrgId, 'fixture-org');
+  assert.equal(result.manifest.organizationKey, 'org-bench');
+  assert.equal(result.manifest.noAlpha, true);
+  assert.equal(statSync(result.manifestFile).mode & 0o777, 0o600);
 });
 
 test('reexecução conserva a chave e a saída não traz cookie nem senha', () => {
