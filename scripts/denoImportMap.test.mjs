@@ -47,7 +47,7 @@ test('writeDenoJson é idempotente e inclui sloppy-imports', () => {
     assert.equal(first, second);
     const parsed = JSON.parse(first);
     assert.deepEqual(parsed.unstable, ['sloppy-imports']);
-    assert.equal(parsed.nodeModulesDir, 'auto');
+    assert.equal(parsed.nodeModulesDir, 'manual');
     assert.equal(parsed.imports['/_102034_/'], './mls-102034/');
     assert.equal(first, renderDenoJson(parsed));
   });

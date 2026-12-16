@@ -27,7 +27,7 @@ export function buildImports(root) {
 export function buildDenoConfig(root) {
   return {
     unstable: ['sloppy-imports'],
-    nodeModulesDir: 'auto',
+    nodeModulesDir: 'manual',
     imports: buildImports(root),
   };
 }
