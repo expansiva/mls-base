@@ -408,74 +408,32 @@ async function walkFiles(root) {
 }
 
 /**
- * Emit the L4 definitions (the `.defs.ts` files under `l4/`: journeys, ontology, workflows, ...) of every project into
- * `<destRoot>/_<id>_/l4/` as `.defs.js`. They are data the runtime reads (the assistant catalog); they are only
- * transpiled, never type-checked or rewritten here, so the release's typeCheck stays what it was. Each file holds
- * `import type` only, which the transpile erases.
+ * The only L4 defs a release still carries: the four platform catalogs of mls-102034. The server imports none of them,
+ * but the New Release runs in the browser of the published app and only mounts after loading the four (mls-102035
+ * `overlayValidation`, `level1Catalog`): without them the screen is blank.
+ * Temporary: they leave when L2, What and L1 read them through `platformCatalog` of mls-102034, together with the same
+ * line of the exceptions of the guard that forbids compiling a def.
+ */
+const PLATFORM_L4_DEFS = ['mdm', 'tdm', 'ddm', 'platform'].map((name) => `l4/ontology/${name}.defs.ts`);
+
+/**
+ * Transpile those four (when mls-102034 is among `ids`) into `<destRoot>/_102034_/l4/ontology/` as `.defs.js`; they are
+ * never type-checked or rewritten here. A missing one aborts the build.
  */
 export async function emitL4Defs(ids, destRoot) {
+  if (!ids.map(String).includes('102034')) return 0;
   const { default: ts } = await import('typescript');
-  let emitted = 0;
-  for (const id of ids) {
-    const root = join(projectDir(id), 'l4');
-    for (const file of await walkFiles(root)) {
-      if (!file.endsWith('.defs.ts')) continue;
-      const out = ts.transpileModule(await readFile(file, 'utf8'), {
-        fileName: file,
-        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-      });
-      const dest = resolve(destRoot, `_${id}_`, toPosix(relative(projectDir(id), file)).replace(/\.ts$/u, '.js'));
-      await mkdir(dirname(dest), { recursive: true });
-      await writeFile(dest, out.outputText, 'utf8');
-      emitted += 1;
-    }
+  for (const rel of PLATFORM_L4_DEFS) {
+    const file = join(projectDir('102034'), rel);
+    const out = ts.transpileModule(await readFile(file, 'utf8'), {
+      fileName: file,
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    });
+    const dest = resolve(destRoot, '_102034_', rel.replace(/\.ts$/u, '.js'));
+    await mkdir(dirname(dest), { recursive: true });
+    await writeFile(dest, out.outputText, 'utf8');
   }
-  return emitted;
-}
-
-/**
- * Copy the L2 contract sources (`l2/<module>/web/contracts/*.defs.ts`) of every project, as text, into
- * `<destRoot>/_<id>_/l2/<module>/web/contracts/` next to the emitted `.defs.js` (which is `export {}`: the types are
- * the only place that says what a route takes and returns). The runtime reads this text to describe the app's
- * actions; nothing here compiles or rewrites it.
- */
-export async function copyContractSources(ids, destRoot) {
-  let copied = 0;
-  for (const id of ids) {
-    const root = join(projectDir(id), 'l2');
-    for (const file of await walkFiles(root)) {
-      const rel = toPosix(relative(projectDir(id), file));
-      if (!/^l2\/[^/]+\/web\/contracts\/[^/]+\.defs\.ts$/u.test(rel)) continue;
-      const dest = resolve(destRoot, `_${id}_`, rel);
-      await mkdir(dirname(dest), { recursive: true });
-      await cp(file, dest);
-      copied += 1;
-    }
-  }
-  return copied;
-}
-
-/** L1 folders whose defs the runtime reads. Not `adapters/persistence`: the table registry imports any `.ts` there. */
-const L1_DEF_SOURCE_RE = /^l1\/[^/]+\/(?:layer_2_application\/(?:requests|usecases|workflows)|layer_1_external\/(?:adapters\/http\/controllers|auth|adapters\/integration))\/[^/]+\.defs\.ts$/u;
-
-/**
- * Copy the L1 def sources the runtime reads, as text, into `<destRoot>/_<id>_/l1/...`. The runtime parses the
- * `definition` object out of this text; nothing here compiles or rewrites it.
- */
-export async function copyL1DefSources(ids, destRoot) {
-  let copied = 0;
-  for (const id of ids) {
-    const root = join(projectDir(id), 'l1');
-    for (const file of await walkFiles(root)) {
-      const rel = toPosix(relative(projectDir(id), file));
-      if (!L1_DEF_SOURCE_RE.test(rel)) continue;
-      const dest = resolve(destRoot, `_${id}_`, rel);
-      await mkdir(dirname(dest), { recursive: true });
-      await cp(file, dest);
-      copied += 1;
-    }
-  }
-  return copied;
+  return PLATFORM_L4_DEFS.length;
 }
 
 /**
@@ -648,7 +606,7 @@ export async function assertLocalDistImportsResolve(localDist = LOCAL_DIST) {
 
 // The cache keeps the compiler output. dist/local receives core, l1 and l2,
 // then the import rewrite. l4 stays in the cache for the browser zip.
-// The l1 defs are left out: the runtime reads their source text (copyL1DefSources). The `filter` of `cp` still creates
+// The server reads no def (see `moduleFacts` of 102034), so the l1 defs are left out. The `filter` of `cp` still creates
 // every folder, so a folder with only defs exists empty; the table registry fails for the whole app on a missing one.
 export async function copyEmittedProject(id, dir) {
   const src = join(dir, `mls-${id}`);
@@ -774,12 +732,6 @@ async function buildServer(ids, clientId, { release = false } = {}) {
   log(`copied ${copied} resource file(s) to dist/local`);
   await timeStage('buildServer.emitL4Defs', async () => {
     log(`emitted ${await emitL4Defs(ids, LOCAL_DIST)} L4 def file(s) to dist/local`);
-  });
-  await timeStage('buildServer.copyContractSources', async () => {
-    log(`copied ${await copyContractSources(ids, LOCAL_DIST)} L2 contract source(s) to dist/local`);
-  });
-  await timeStage('buildServer.copyL1DefSources', async () => {
-    log(`copied ${await copyL1DefSources(ids, LOCAL_DIST)} L1 def source(s) to dist/local`);
   });
   await timeStage('buildServer.checkImports', () => assertLocalDistImportsResolve(LOCAL_DIST));
 }

@@ -7,8 +7,6 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   buildWeb,
-  copyContractSources,
-  copyL1DefSources,
   copyEmittedProject,
   copyL3Assets,
   emitL4Defs,
@@ -583,44 +581,21 @@ test('withMasterRuntimeManifest: arquivos reais — 102047 sem differed, platafo
   assertPlatformPersistence(filled.config);
 });
 
-test('emitL4Defs: só l4/**/*.defs.ts vira .defs.js no dist, e o import type some', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'rt230-'));
-  const proj = join(root, `mls-${ID}`);
-  mkdirSync(join(proj, 'l4', 'modX', 'journeys'), { recursive: true });
-  mkdirSync(join(proj, 'l1', 'modX'), { recursive: true });
-  writeFileSync(join(proj, 'l4', 'modX', 'journeys', 'flow.defs.ts'), [
-    "import type { Journey } from '/_102035_/l2/solution/types.js';",
-    'export const flowJourney = { "journeyId": "flow" } as const satisfies Journey;',
-    'export default flowJourney;',
-    '',
-  ].join('\n'));
-  writeFileSync(join(proj, 'l4', 'modX', 'journeys', 'notes.json'), '{}');
-  writeFileSync(join(proj, 'l4', 'modX', 'module.ts'), 'export const x = 1;\n');
-  writeFileSync(join(proj, 'l1', 'modX', 'other.defs.ts'), 'export const y = 1;\n');
-  setProjectRoot(ID, proj);
-  const dest = join(root, 'dist-local');
-  assert.equal(await emitL4Defs([ID], dest), 1);
-  assert.deepEqual(listFiles(dest).map((file) => relative(dest, file)), [join(`_${ID}_`, 'l4', 'modX', 'journeys', 'flow.defs.js')]);
-  const emitted = readFileSync(join(dest, `_${ID}_`, 'l4', 'modX', 'journeys', 'flow.defs.js'), 'utf8');
-  assert.ok(!emitted.includes('import'));
-  const loaded = await import(`data:text/javascript;base64,${Buffer.from(emitted).toString('base64')}`);
-  assert.equal(loaded.default.journeyId, 'flow');
-  rmSync(root, { recursive: true, force: true });
-});
-
-test('emitL4Defs: os catálogos de conexão do 102034 (rt234) vão para o dist da release e carregam', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'rt234-'));
+test('emitL4Defs: só os quatro catálogos da plataforma saem, e carregam', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'rt399b-'));
   try {
+    const proj = join(root, `mls-${ID}`);
+    mkdirSync(join(proj, 'l4', 'modX', 'journeys'), { recursive: true });
+    writeFileSync(join(proj, 'l4', 'modX', 'journeys', 'flow.defs.ts'), 'export default { "journeyId": "flow" };\n');
+    setProjectRoot(ID, proj);
     const dest = join(root, 'dist-local');
-    await emitL4Defs(['102034'], dest);
-    const folder = join(dest, '_102034_', 'l4', 'ontology', 'connections');
-    assert.deepEqual(readdirSync(folder).sort(), ['cm.defs.js', 'platform.defs.js', 'types.defs.js']);
-    const cm = await import(pathToFileURL(join(folder, 'cm.defs.js')).href);
-    assert.equal(cm.default.connectionId, 'cm');
-    assert.equal(cm.default.operations.length, 14);
-    const platform = await import(pathToFileURL(join(folder, 'platform.defs.js')).href);
-    assert.equal(platform.default.operations[0].operationId, 'releaseCatalogChanged');
+    assert.equal(await emitL4Defs([ID, '102034'], dest), 4);
+    const expected = ['ddm', 'mdm', 'platform', 'tdm'].map((name) => join('_102034_', 'l4', 'ontology', `${name}.defs.js`));
+    assert.deepEqual(listFiles(dest).map((file) => relative(dest, file)).sort(), expected);
+    for (const file of expected) assert.ok((await import(pathToFileURL(join(dest, file)).href)).default, file);
+    assert.equal(await emitL4Defs([ID], join(root, 'other')), 0);
   } finally {
+    setProjectRoot(ID, null);
     rmSync(root, { recursive: true, force: true });
   }
 });
@@ -641,53 +616,6 @@ test('o build só leva core, l1 e l2 do projeto: a pasta testing/ (suporte de te
     setProjectRoot(ID, null);
     rmSync(root, { recursive: true, force: true });
   }
-});
-
-test('copyContractSources: só l2/<módulo>/web/contracts/*.defs.ts vai, como texto, ao lado do .defs.js', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'rt230c-'));
-  const proj = join(root, `mls-${ID}`);
-  const contracts = join(proj, 'l2', 'modX', 'web', 'contracts');
-  mkdirSync(contracts, { recursive: true });
-  mkdirSync(join(proj, 'l2', 'modX', 'web', 'shared'), { recursive: true });
-  const text = "export interface PageContracts {\n  'modX.page.cmdGo': { kind: 'cmd'; input: { id: string } };\n}\n";
-  writeFileSync(join(contracts, 'page.defs.ts'), text);
-  writeFileSync(join(contracts, 'page.defs.js'), 'export {};\n');
-  writeFileSync(join(proj, 'l2', 'modX', 'web', 'shared', 'page.defs.ts'), 'export const x = 1;\n');
-  setProjectRoot(ID, proj);
-  const dest = join(root, 'dist-local');
-  assert.equal(await copyContractSources([ID], dest), 1);
-  assert.deepEqual(listFiles(dest).map((file) => relative(dest, file)), [join(`_${ID}_`, 'l2', 'modX', 'web', 'contracts', 'page.defs.ts')]);
-  assert.equal(readFileSync(join(dest, `_${ID}_`, 'l2', 'modX', 'web', 'contracts', 'page.defs.ts'), 'utf8'), text);
-  rmSync(root, { recursive: true, force: true });
-});
-
-test('copyL1DefSources: só os defs das seis pastas do l1 vão, como texto', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'rt394a-'));
-  const proj = join(root, `mls-${ID}`);
-  const put = (rel, text) => {
-    mkdirSync(dirname(join(proj, rel)), { recursive: true });
-    writeFileSync(join(proj, rel), text);
-  };
-  const wanted = [
-    'l1/modX/layer_2_application/requests/a.defs.ts',
-    'l1/modX/layer_2_application/usecases/b.defs.ts',
-    'l1/modX/layer_2_application/workflows/c.defs.ts',
-    'l1/modX/layer_1_external/adapters/http/controllers/d.defs.ts',
-    'l1/modX/layer_1_external/auth/authorityMap.defs.ts',
-    'l1/modX/layer_1_external/adapters/integration/outbound.defs.ts',
-  ];
-  for (const rel of wanted) put(rel, `export const definition = {"at":"${rel}"} as const;\n`);
-  put('l1/modX/layer_1_external/adapters/persistence/t.defs.ts', 'export const definition = {};\n');
-  put('l1/modX/layer_2_application/ports/p.defs.ts', 'export const definition = {};\n');
-  put('l1/modX/layer_3_domain/entities/e.defs.ts', 'export const definition = {};\n');
-  put('l1/modX/layer_2_application/requests/a.ts', 'export const x = 1;\n');
-  put('l2/modX/layer_2_application/requests/z.defs.ts', 'export const definition = {};\n');
-  setProjectRoot(ID, proj);
-  const dest = join(root, 'dist-local');
-  assert.equal(await copyL1DefSources([ID], dest), wanted.length);
-  assert.deepEqual(listFiles(dest).map((file) => relative(dest, file)).sort(), wanted.map((rel) => join(`_${ID}_`, rel)).sort());
-  for (const rel of wanted) assert.equal(readFileSync(join(dest, `_${ID}_`, rel), 'utf8'), readFileSync(join(proj, rel), 'utf8'));
-  rmSync(root, { recursive: true, force: true });
 });
 
 test('copyEmittedProject: o .defs.js do l1 não chega ao dist, e a pasta continua existindo', async () => {
