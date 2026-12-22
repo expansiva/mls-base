@@ -166,3 +166,22 @@ test('o miolo dá o mesmo resultado com o TypeScript 5.0.2 e com o do Node', asy
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('defs-import: valor de um def é achado; tipo passa', () => {
+  const value = [
+    "import { definition } from './a.defs.js';",
+    "export * from '/_102047_/l4/m/module.defs.js';",
+    "const b = () => import('./b.defs.js');",
+    "import c = require('./c.defs');",
+  ].join('\n');
+  assert.deepEqual(findingsOf(value).filter((row) => row.rule === 'defs-import').map((row) => row.line), [1, 2, 3, 4]);
+  const types = [
+    "import type { A } from './a.defs.js';",
+    "import { type B, type C } from './b.defs.js';",
+    "export type { D } from './d.defs.js';",
+    "type E = import('./e.defs.js').E;",
+    "import { f } from './defs.js';",
+  ].join('\n');
+  assert.deepEqual(rulesOf(types), []);
+});
+
