@@ -3,28 +3,38 @@
 Map of the shared knowledge base in `mls-base/skills/`. Read the entry for the area you are about
 to change **before** you open the code. Everything here is developer-facing documentation.
 
-## ⚠ Two different things are called `skills/` in this repo
+## ⚠ Three different things with almost the same name
 
 | path | what it is | changing it changes |
 |---|---|---|
-| `mls-base/skills/*.md` | **developer documentation** (this folder) | nothing at runtime |
-| `mls-102035/l2/agentNewSolution/skills/*.md`, `mls-102020/l2/agentMaterializeL2/.../skills`, any `<agent>/skills/` | **text injected into generation prompts** | the apps the agents generate |
+| `mls-base/skills/*.md` | **common developer documentation** (this folder) | nothing at runtime |
+| `<agent>/skill/README.md` (singular) | **the documentation of one agent**: what it reads and writes, its concepts, its steps, what it does not do. No code loads it | nothing at runtime |
+| `<agent>/skills/*.md` (plural), such as `mls-102035/l2/agentNewSolution5/skills/` and `mls-102020/l2/agentDefsL2/skills/` | **text injected into generation prompts** | the apps the agents generate |
 
 Editing an agent's `skills/` file is a **product change**, not documentation. It ships in the next
 generated app. Never edit one to "improve the docs".
+
+There is one text per agent, in its `skill/README.md`. The commit that changes an agent changes that file
+too, or says why not. Do not write a second one here.
 
 ## The generation chain
 
 | agent | project | writes | skill |
 |---|---|---|---|
-| `agentNewSolution5` (NS5) | `mls-102035` | `l4` sources only (no derived copies); never dispatches CB/CF | [`agentNewSolution5.md`](agentNewSolution5.md) |
-| `agentPlannerL4` | `mls-102035` | lists l4 artifacts and writes `pool/l1`+`pool/l2`; dispatch to other planners is suspended (p4_06); no LLM | [`agentPlannerL4.md`](agentPlannerL4.md) |
-| `agentChangeBackend` (CB) | `mls-102021` | `l1` (backend) | [`agentChangeBackend.md`](agentChangeBackend.md) |
-| `agentMaterializeL2` (CF) | `mls-102020` | `l2` (frontend) | [`agentMaterializeL2.md`](agentMaterializeL2.md) |
-| `agentPlannerL2` (P2) | `mls-102020` | `l4/<mod>/pool/l2/<device>/menu.json` menu v2.2 (tree of hubs/pages/organisms including inbox/alerts, authorities by actor, `meta.journeys` + `meta.processes` + `meta.removed`, `action` per node) from a complete l4 and `pool/l2` (does not delete the pool or write `pool/l1` during the marco; device today is `web`) | this index; code in `mls-102020/l2/agentPlannerL2` (`entry10` + `menu20`; `workspaces20`/`contracts30`/`shared40`/`requests50` parked as of 18/09/2026) |
-| `agentPlannerL1` (P1) | `mls-102021` | `l1/<mod>/pipeline/pipeline.json` from a complete l4, `pool/l1` (`needs.json` from l2) and the existing l1 inventory; `plan20` writes `pool/l2/web/backend.json` (does not delete the pool or write l1 `.defs.ts`/`.ts`) | this index; code in `mls-102021/l2/agentPlannerL1` (`entry10` + `plan20`) |
-| `agentDefsL1` (D1) | `mls-102021` | L1 defs under `l1/<mod>/` plus `l1/<mod>/pipeline/agentDefsL1/` (`input.json`, drafts, `report.json`). Does not materialize `.ts`, does not write the planner pipeline, effort, backend or l5 | [`agentDefsL1.md`](agentDefsL1.md) |
-| `agentDefsL2` (D2) | `mls-102020` | typed contracts plus shared and paired desktop/mobile frontend defs; no materialization | [`agentDefsL2.md`](agentDefsL2.md) |
+| `agentNewSolution5` (NS5) | `mls-102035` | the L4 sources of a new module; never dispatches the L2 or L1 agents | [skill](../mls-102035/l2/agentNewSolution5/skill/README.md) |
+| `agentNewReleasePrompt` | `mls-102035` | the edited version of a finished module's L4 (`tobe/plan`) and its sealed revision, from a request in plain text | [skill](../mls-102035/l2/agentNewReleasePrompt/skill/README.md) |
+| `agentReviewSolution` | `mls-102035` | the reviewed output revision of a sealed L4 change | [skill](../mls-102035/l2/agentReviewSolution/skill/README.md) |
+| `agentImproveSolution` | `mls-102035` | suggestions for the module in `improve.defs.ts`; does not change the L4 | [skill](../mls-102035/l2/agentImproveSolution/skill/README.md) |
+| `agentPlannerL4` | `mls-102035` | the planning pool: `l4diff.json`, `changeEffort.json` and the messages to the planners; applies and closes a release | [skill](../mls-102035/l2/agentPlannerL4/skill/README.md) |
+| `agentPlannerL2` | `mls-102020` | the plan of the screens (`menu.json`), what each page needs from the backend (`needs.json`) and the effort | [skill](../mls-102020/l2/agentPlannerL2/skill/README.md) |
+| `agentDefsL2` | `mls-102020` | the frontend defs: page drafts, shared and the page contracts with the backend | [skill](../mls-102020/l2/agentDefsL2/skill/README.md) |
+| `agentMaterializeL2` | `mls-102020` | the `.ts` of the screens, the help text and the frontend part of `l5/config.json` | [skill](../mls-102020/l2/agentMaterializeL2/skill/README.md) |
+| `agentNewReleaseL2` | `mls-102020` | runs the frontend part of a release from its change effort; no model | [skill](../mls-102020/l2/agentNewReleaseL2/skill/README.md) |
+| `agentDefsL1` | `mls-102021` | the backend defs, in six stages (`/rebuild`, `/stage`) | [skill](../mls-102021/l2/agentDefsL1/skill/README.md) |
+| `agentMaterializeL1` | `mls-102021` | the `.ts` of the backend and the backend part of `l5/project.json` | [skill](../mls-102021/l2/agentMaterializeL1/skill/README.md) |
+| `agentPlannerL1` | `mls-102021` | **previous path**: the backend plan (`backend.json`), still read by the L2 effort | [skill](../mls-102021/l2/agentPlannerL1/skill/README.md) |
+| `agentNewReleaseL1` | `mls-102021` | **previous path**: today a release goes through `agentDefsL1` `/stage <m> newRelease` | [skill](../mls-102021/l2/agentNewReleaseL1/skill/README.md) |
+| `agentAssistant` | `mls-102020` | nothing on disk; not a generator: it runs commands of the generated app from a sentence of the user | [skill](../mls-102020/l2/agentAssistant/skill/README.md) |
 | runtime / publish | `mls-102033`, `mls-102034`, `mls-base/scripts` | the running app | [`runtimeEnvironment.md`](runtimeEnvironment.md) + [`publishGitBackend.md`](publishGitBackend.md) |
 
 Cross-cutting:
@@ -78,13 +88,14 @@ Cross-cutting:
    `createAgent()` graph — see the am1–am8 wave.
 6. **No `todo/` paths in committed code.** `todo/` is disposable and gitignored; code keeps the
    motivation, never the pointer. Guard: `mls-102020/l2/aura/molecules/shared/localDocRefs.test.ts`.
-7. **The l4 is the only source of business meaning. CB and CF transcribe; they do not infer.**
-   An inference by name (suffix `Id`, substring, vocabulary) in the CB or the CF is a defect with
+7. **The l4 is the only source of business meaning. The L1 and L2 agents transcribe; they do not infer.**
+   An inference by name (suffix `Id`, substring, vocabulary) in one of them is a defect with
    two possible owners: the l4 did not declare it, or it declared it and the consumer did not read
    it. Never fixed by improving the heuristic. Guard: `cbInferenceRatchet.test.ts` /
    `cfeInferenceRatchet.test.ts` (n05, 2026-09-08).
 
-*Written 31/08/2026; rule 5 (multi-host) added 01/09/2026; rule 7 (l4 is meaning) added 08/09/2026.*
+*Written 31/08/2026; rule 5 (multi-host) added 01/09/2026; rule 7 (l4 is meaning) added 08/09/2026;
+one skill per agent, in the agent's own folder, 21/12/2026 (Wagner).*
 
 ## MDM (engine)
 
