@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
+import { assertNotDefs, isDefsException, isDefsFile } from './defsRule.mjs';
 import { resolveTsCompiler, runTsCompiler } from './tsCompiler.mjs';
 
 const BATCH_DEFAULT = 40;
@@ -56,18 +57,23 @@ async function walkTs(dir) {
 }
 
 /**
+ * The files the compiler receives. A def is data (see defsRule.mjs): only the exceptions stay, `defs` counts the others.
  * @param {string} root
  * @param {string} id
  * @param {string[]} levels
  */
 async function inputFiles(root, id, levels) {
   /** @type {string[]} */
-  const files = [];
+  const found = [];
   for (const level of levels) {
-    files.push(...await walkTs(join(root, `mls-${id}`, level)));
+    found.push(...await walkTs(join(root, `mls-${id}`, level)));
   }
-  files.push(...await walkTs(join(root, 'types')));
-  return files;
+  found.push(...await walkTs(join(root, 'types')));
+  const files = found.filter((file) => {
+    const rel = toPosix(relative(root, file));
+    return !isDefsFile(rel) || isDefsException(rel);
+  });
+  return { files, defs: found.length - files.length };
 }
 
 /**
@@ -94,7 +100,7 @@ function pathsFor(root, id, levels) {
  * @param {{ name: string, version: string }} compiler
  */
 async function emissionKey(root, id, levels, compiler) {
-  const files = await inputFiles(root, id, levels);
+  const { files } = await inputFiles(root, id, levels);
   /** @type {string[]} */
   const listed = [];
   for (const abs of files) {
@@ -155,7 +161,9 @@ function emitFailure(result, id, label) {
  * @param {NodeJS.ProcessEnv | undefined} env
  * @param {typeof import('node:child_process').spawnSync | undefined} spawn
  */
-async function runEmit(root, id, files, outDir, levels, label, env, spawn) {
+export async function runEmit(root, id, files, outDir, levels, label, env, spawn) {
+  const listed = files.map((file) => toPosix(relative(root, file)));
+  assertNotDefs(listed, `emit mls-${id}`);
   const configName = label === '' ? `.tsconfig.emit.${id}.json` : `.tsconfig.emit.${id}.${label}.json`;
   const configPath = join(root, configName);
   const config = {
@@ -166,7 +174,7 @@ async function runEmit(root, id, files, outDir, levels, label, env, spawn) {
       paths: pathsFor(root, id, levels),
     },
     include: [],
-    files: files.map((file) => toPosix(relative(root, file))),
+    files: listed,
   };
   await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
   try {
@@ -202,7 +210,8 @@ export async function emitProject(root, id, opts) {
     return { hit: true, dir };
   }
 
-  const files = await inputFiles(root, sid, levels);
+  const { files, defs } = await inputFiles(root, sid, levels);
+  if (defs > 0) console.log(`emit mls-${sid}: ${defs} defs are data, not compiled`);
   const staging = join(root, '.buildCache', 'emit', sid, `.partial-${process.pid}`);
   await rm(staging, { recursive: true, force: true });
   await mkdir(staging, { recursive: true });

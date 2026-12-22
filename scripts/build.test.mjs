@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -23,6 +23,7 @@ import {
   snapshotClientFiles,
   withClientFilesRestored,
 } from './build.mjs';
+import { emitProject } from './emitProject.mjs';
 
 const MLS_BASE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ID = '900001';
@@ -618,23 +619,28 @@ test('o build só leva core, l1 e l2 do projeto: a pasta testing/ (suporte de te
   }
 });
 
-test('copyEmittedProject: o .defs.js do l1 não chega ao dist, e a pasta continua existindo', async () => {
-  const cache = mkdtempSync(join(tmpdir(), 'rt394d-'));
+test('copyEmittedProject: pasta do l1 só com defs existe vazia no dist, a partir da fonte', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'rt397b-'));
   const target = join(MLS_BASE, 'dist', 'local', `_${ID}_`);
-  const put = (rel) => {
-    mkdirSync(dirname(join(cache, `mls-${ID}`, rel)), { recursive: true });
-    writeFileSync(join(cache, `mls-${ID}`, rel), rel.endsWith('.map') ? '{"version":3,"sources":[],"mappings":""}' : 'export {};\n');
+  const put = (rel, text) => {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
   };
-  const out = ['l1/m/onlyDefs/t.defs.js', 'l1/m/onlyDefs/t.defs.js.map', 'l1/m/mixed/x.defs.js', 'l1/m/mixed/x.defs.js.map'];
-  const kept = ['l1/m/mixed/x.js', 'l2/m/x.defs.js', 'l2/gen/fixtures/case/l1/m/x.defs.js'];
-  [...out, ...kept].forEach(put);
+  put('tsconfig.json', '{"compilerOptions":{"target":"ES2022"}}\n');
+  symlinkSync(join(MLS_BASE, 'node_modules'), join(root, 'node_modules'));
+  put(`mls-${ID}/l1/m/persistence/t.defs.ts`, 'export default { "id": "t" };\n');
+  put(`mls-${ID}/l1/m/mixed/x.defs.ts`, 'export default { "id": "x" };\n');
+  put(`mls-${ID}/l1/m/mixed/x.ts`, 'export const x = 1;\n');
   try {
-    await copyEmittedProject(ID, cache);
-    for (const rel of out) assert.equal(existsSync(join(target, rel)), false, rel);
-    for (const rel of kept) assert.equal(existsSync(join(target, rel)), true, rel);
-    assert.deepEqual(readdirSync(join(target, 'l1/m/onlyDefs')), []);
+    setProjectRoot(ID, join(root, `mls-${ID}`));
+    const { dir } = await emitProject(root, ID, { levels: ['core', 'l1', 'l2'] });
+    assert.equal(existsSync(join(dir, `mls-${ID}`, 'l1', 'm', 'persistence')), false);
+    await copyEmittedProject(ID, dir);
+    assert.deepEqual(readdirSync(join(target, 'l1', 'm', 'persistence')), []);
+    assert.deepEqual(readdirSync(join(target, 'l1', 'm', 'mixed')).sort(), ['x.js', 'x.js.map']);
   } finally {
+    setProjectRoot(ID, null);
     rmSync(target, { recursive: true, force: true });
-    rmSync(cache, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   }
 });

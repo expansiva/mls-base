@@ -606,8 +606,8 @@ export async function assertLocalDistImportsResolve(localDist = LOCAL_DIST) {
 
 // The cache keeps the compiler output. dist/local receives core, l1 and l2,
 // then the import rewrite. l4 stays in the cache for the browser zip.
-// The server reads no def (see `moduleFacts` of 102034), so the l1 defs are left out. The `filter` of `cp` still creates
-// every folder, so a folder with only defs exists empty; the table registry fails for the whole app on a missing one.
+// A def is not compiled (see defsRule.mjs), so a source folder of l1 with only defs has nothing in the emission. Every
+// folder of the source l1 is created in dist/local: the table registry fails for the whole app on a missing one.
 export async function copyEmittedProject(id, dir) {
   const src = join(dir, `mls-${id}`);
   const target = join(LOCAL_DIST, `_${id}_`);
@@ -616,9 +616,17 @@ export async function copyEmittedProject(id, dir) {
   for (const seg of TS_SEGMENTS) {
     const from = join(src, seg);
     if (!existsSync(from)) continue;
-    const filter = seg === 'l1' ? (source) => !/\.defs\.js(\.map)?$/u.test(source) : undefined;
-    await cp(from, join(target, seg), { recursive: true, filter });
+    await cp(from, join(target, seg), { recursive: true });
     await rebaseSourceMapsInTree(from, join(target, seg));
+  }
+  const sourceL1 = join(projectDir(id), 'l1');
+  if (existsSync(sourceL1)) {
+    await mkdir(join(target, 'l1'), { recursive: true });
+    for (const entry of await readdir(sourceL1, { withFileTypes: true, recursive: true })) {
+      if (!entry.isDirectory()) continue;
+      const folder = relative(sourceL1, join(entry.parentPath ?? entry.path, entry.name));
+      await mkdir(join(target, 'l1', folder), { recursive: true });
+    }
   }
   const typesFrom = join(dir, 'types');
   if (existsSync(typesFrom)) {

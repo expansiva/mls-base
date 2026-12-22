@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { emitProject, rebaseSourceMap } from './emitProject.mjs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { emitProject, rebaseSourceMap, runEmit } from './emitProject.mjs';
 
 const LEVELS = ['core', 'l1', 'l2'];
+const MLS_BASE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 function writeBin(root, name, body) {
   const binDir = join(root, 'node_modules', '.bin');
@@ -124,4 +126,75 @@ test('rebaseSourceMap re-points sources from the cache folder to the folder the 
   const out = JSON.parse(rebaseSourceMap(text, fromDir, toDir));
   assert.deepEqual(out.sources, ['../../../../mls-9/l2/a.ts']);
   assert.equal(out.mappings, 'AAAA');
+});
+
+function put(root, rel, text) {
+  mkdirSync(dirname(join(root, rel)), { recursive: true });
+  writeFileSync(join(root, rel), text);
+}
+
+function emitted(dir) {
+  return readdirSync(dir, { withFileTypes: true, recursive: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(dir, join(entry.parentPath ?? entry.path, entry.name)))
+    .sort();
+}
+
+// Real compilers: the default of the build and tsc.
+for (const [label, env] of [['default compiler', {}], ['tsc', { COLLAB_TS_COMPILER: 'tsc' }]]) {
+  test(`a def is not compiled and is not part of the key; a type-only import of it goes away (${label})`, async () => {
+    const root = mkdtempSync(join(tmpdir(), 'emit-defs-'));
+    const lines = [];
+    const prev = console.log;
+    console.log = (line) => { lines.push(String(line)); };
+    try {
+      writeFileSync(join(root, 'tsconfig.json'), '{"compilerOptions":{"target":"ES2022"}}\n');
+      symlinkSync(join(MLS_BASE, 'node_modules'), join(root, 'node_modules'));
+      const def = 'export interface Shape { n: number }\nexport interface Other { m: number }\n';
+      put(root, 'mls-9/l2/a.defs.ts', def);
+      put(root, 'mls-9/l2/a.ts', [
+        "import { Shape } from './a.defs.js';",
+        "import type { Other } from './a.defs.js';",
+        'export const b: Shape & Other = { n: 1, m: 2 };',
+        '',
+      ].join('\n'));
+
+      const first = await emitProject(root, '9', { levels: LEVELS, env });
+      assert.deepEqual(emitted(first.dir), ['mls-9/l2/a.js', 'mls-9/l2/a.js.map', 'ok']);
+      assert.doesNotMatch(readFileSync(join(first.dir, 'mls-9', 'l2', 'a.js'), 'utf8'), /defs/u);
+      assert.ok(lines.includes('emit mls-9: 1 defs are data, not compiled'));
+
+      // The key is made of the compiled list: a cache written with the def in the list has another key.
+      writeFileSync(join(root, 'mls-9', 'l2', 'a.defs.ts'), `${def}export const changed = 1;\n`);
+      assert.deepEqual(await emitProject(root, '9', { levels: LEVELS, env }), { hit: true, dir: first.dir });
+      rmSync(join(root, 'mls-9', 'l2', 'a.defs.ts'));
+      assert.deepEqual(await emitProject(root, '9', { levels: LEVELS, env }), { hit: true, dir: first.dir });
+
+      put(root, 'mls-102025/l2/x.defs.ts', 'export const x = 1;\n');
+      const exception = await emitProject(root, '102025', { levels: LEVELS, env });
+      assert.deepEqual(emitted(exception.dir), ['mls-102025/l2/x.defs.js', 'mls-102025/l2/x.defs.js.map', 'ok']);
+    } finally {
+      console.log = prev;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
+
+test('a def put in the list of the compiler is an error, and the compiler does not run', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'emit-defs-list-'));
+  const logPath = join(root, 'emit.log');
+  try {
+    seed(root);
+    writeBin(root, 'tsc', compilerBin(logPath, 'tsc 5.9.0'));
+    put(root, 'mls-9/l2/a.defs.ts', 'export const a = 1;\n');
+    const files = [join(root, 'mls-9', 'l2', 'mod.ts'), join(root, 'mls-9', 'l2', 'a.defs.ts')];
+    await assert.rejects(
+      runEmit(root, '9', files, join(root, 'out'), LEVELS, '', { COLLAB_TS_COMPILER: 'tsc' }, undefined),
+      /emit mls-9: asked to compile 1 defs file\(s\): mls-9\/l2\/a\.defs\.ts\n.*never compiled nor imported/u,
+    );
+    assert.equal(emitCount(logPath), 0);
+    assert.equal(existsSync(join(root, '.tsconfig.emit.9.json')), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
