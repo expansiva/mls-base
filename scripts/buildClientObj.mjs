@@ -241,24 +241,18 @@ function buildFileInfos(clientRoot, previousFileInfos) {
   };
 }
 
-// The local build emits the compiled+enhanced JS under one of two layouts depending on the command:
-//   dist/local/_<id>_   (scripts/build.mjs / "pnpm compile" — the _<id>_ layout, like the CI checkout)
-//   dist/mls-<id>       (tsc / "pnpm compile:local" — mirrors the mls-<id> source folder name)
-// The GitHub Action always sees the project as _<id>_; locally the source dir is mls-<id>, so either
-// can occur. Pick whichever has an l2 output.
+// The only local build is scripts/build.mjs ("pnpm compile"): compiled+enhanced JS in dist/local/_<id>_,
+// the _<id>_ layout the GitHub Action sees.
 function findCompiledRoot(clientId) {
-  const candidates = [
-    resolve(ROOT, 'dist', 'local', `_${clientId}_`),
-    resolve(ROOT, 'dist', `mls-${clientId}`),
-  ];
-  return candidates.find((dir) => existsSync(join(dir, 'l2'))) ?? null;
+  const dir = resolve(ROOT, 'dist', 'local', `_${clientId}_`);
+  return existsSync(join(dir, 'l2')) ? dir : null;
 }
 
 function buildCompiledZip(clientId, clientRoot, objDir, previousObjDirs) {
   const compiledRoot = findCompiledRoot(clientId);
   if (!compiledRoot) {
     const existing = previousObjDirs.map((dir) => join(dir, 'compiled.zip')).find((path) => existsSync(path));
-    log(`compiled.zip SKIPPED: no local build found (looked for dist/local/_${clientId}_/l2 and dist/mls-${clientId}/l2). Run "pnpm compile" (or "pnpm compile:local") on a machine with a working esbuild first, then re-run this.`);
+    log(`compiled.zip SKIPPED: no local build found (looked for dist/local/_${clientId}_/l2). Run "pnpm compile" on a machine with a working esbuild first, then re-run this.`);
     if (existing) log(`compiled.zip: keeping the existing ${relative(ROOT, existing)} (${statSync(existing).size} bytes) untouched.`);
     return false;
   }
@@ -283,7 +277,7 @@ function buildCompiledZip(clientId, clientRoot, objDir, previousObjDirs) {
   };
   addTree(join(compiledRoot, 'l2'), `_${clientId}_/l2`);
   if (jsFiles === 0) {
-    throw new Error(`compiled.zip would be empty: ${relative(ROOT, compiledRoot)}/l2 has no js output. The local build is incomplete — run "pnpm compile" (or "pnpm compile:local") and check its errors.`);
+    throw new Error(`compiled.zip would be empty: ${relative(ROOT, compiledRoot)}/l2 has no js output. The local build is incomplete — run "pnpm compile" and check its errors.`);
   }
   // fileinfos.json — REQUIRED by the login filesInfo (cbe central and runtime cbe module).
   const fileInfos = buildFileInfos(clientRoot, readPreviousFileInfos(...previousObjDirs));

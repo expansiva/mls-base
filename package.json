@@ -18,7 +18,6 @@
         "typecheck": "tsc -p tsconfig.frontend.json --noEmit && tsc -p tsconfig.backend.json --noEmit",
         "typecheck:all": "tsc -p tsconfig.json --noEmit",
         "processCss": "node scripts/processCssAfterCompile.mjs --dist dist",
-        "compile:local": "tsc && node scripts/processCssAfterCompile.mjs --dist dist",
         "materializeL2": "tsx mls-102020/l2/agentMaterializeL2/nodejsMaterializeL2.ts -- 102045 buildFlowFsm",
         "materializeL2:page": "tsx mls-102020/l2/agentMaterializeL2/nodejsMaterializeL2.ts 102045 buildFlowFsm --force --only",
         "migrate": "node scripts/runMigrate.mjs",

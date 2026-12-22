@@ -43,3 +43,24 @@ test('rt397: o zip do cliente não sai com .defs.js nem com .js que importa um d
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('rt400: um build velho em dist/mls-<id> não monta o zip do cliente', { timeout: 120_000 }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'rt400obj-'));
+  const put = (rel, text) => {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  };
+  try {
+    cpSync(join(MLS_BASE, 'scripts'), join(root, 'scripts'), { recursive: true });
+    symlinkSync(join(MLS_BASE, 'node_modules'), join(root, 'node_modules'));
+    put('mls-900001/l2/a.ts', 'export const a = 1;\n');
+    put('dist/mls-900001/l2/a.js', 'export const a = 1;\n');
+    const run = spawnSync(process.execPath, ['scripts/buildClientObj.mjs', '--client', '900001'], { cwd: root, encoding: 'utf8' });
+    assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+    assert.match(run.stdout, /compiled\.zip SKIPPED: no local build found \(looked for dist\/local\/_900001_\/l2\)/u);
+    assert.equal(existsSync(join(root, 'mls-900001', 'obj', 'compiled.zip')), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
