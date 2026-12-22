@@ -14,6 +14,7 @@ import AdmZip from 'adm-zip';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { assertNoDefsImport, assertNoDefsOutput } from '../defsRule.mjs';
 import { emitProject } from '../emitProject.mjs';
 
 // emitProject writes sourceMap. The zip historically shipped the .js only
@@ -34,6 +35,13 @@ export function shipRel(rel) {
   return true;
 }
 
+// Tests and test support may still import a def (taking those imports out is a later step); everything else may not.
+export function assertNoDefsImportOutsideTests(jsText, rel) {
+  const parts = rel.split('\\').join('/').split('/');
+  if (parts.at(-1).endsWith('.test.js') || parts.includes('fixtures') || parts.includes('testing')) return;
+  assertNoDefsImport(jsText, rel);
+}
+
 /**
  * Copy the ship levels out of the one emission into preBuild/_<id>_/.
  * Enhancement and pack read that tree. Maps stay in the cache.
@@ -42,6 +50,12 @@ export function shipRel(rel) {
 export async function stageShipFromEmit({ root, stageRoot, targetId, shipLevels, emitLevels, log }) {
   const { dir } = await emitProject(root, targetId, { levels: emitLevels });
   const srcRoot = join(dir, `mls-${targetId}`);
+  // Every emitted level, not only the shipped ones: an l1 that imports a def stops the build too.
+  for (const entry of await readdir(dir, { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.js')) continue;
+    const abs = join(entry.parentPath ?? entry.path, entry.name);
+    assertNoDefsImportOutsideTests(await readFile(abs, 'utf8'), relative(dir, abs));
+  }
   const destRoot = join(stageRoot, 'preBuild', `_${targetId}_`);
   await rm(destRoot, { recursive: true, force: true });
   await mkdir(destRoot, { recursive: true });
@@ -87,6 +101,7 @@ export async function pack({ stageRoot, targetDir, targetId, shipLevels, levels,
     (rel) => shipLevels.some((level) => rel === level || rel.startsWith(`${level}/`)));
   compiled.addLocalFile(join(preBuild, 'fileinfos.json'), '');
   await addDirFiltered(compiled, join(preBuild, 'types'), 'types');
+  assertNoDefsOutput(compiled.getEntries().map((entry) => entry.entryName), `.generated/${targetId}/obj/compiled.zip`);
   compiled.writeZip(join(objDir, 'compiled.zip'));
   log('pack', `.generated/${targetId}/obj/compiled.zip written (${compiled.getEntries().length} files)`);
 

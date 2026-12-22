@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -641,6 +642,47 @@ test('copyEmittedProject: pasta do l1 só com defs existe vazia no dist, a parti
   } finally {
     setProjectRoot(ID, null);
     rmSync(target, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('rt397: um .js que importa um def de módulo para o build, e um .defs.js na saída também', { timeout: 120_000 }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'rt397s3-'));
+  const put = (rel, text) => {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  };
+  const build = () => spawnSync(
+    process.execPath,
+    ['scripts/build.mjs', '--only', 'server', '--client', ID, '--use-existing-config'],
+    { cwd: root, encoding: 'utf8', env: { ...process.env, COLLAB_BUILD_CACHE: '1' } },
+  );
+  try {
+    cpSync(join(MLS_BASE, 'scripts'), join(root, 'scripts'), { recursive: true });
+    symlinkSync(join(MLS_BASE, 'node_modules'), join(root, 'node_modules'));
+    // The type check of the build reads the rules of the generated l1 from mls-102034.
+    const rules = 'mls-102034/l2/shared/checkGeneratedL1Rules.ts';
+    put(rules, readFileSync(join(MLS_BASE, rules), 'utf8'));
+    put('tsconfig.json', '{"compilerOptions":{"target":"ES2022"}}\n');
+    put(`mls-${ID}/l5/config.json`, `${JSON.stringify({ projects: { [ID]: { type: 'client' } } })}\n`);
+    put(`mls-${ID}/l1/m/a.defs.ts`, "export const definition = { id: 'a' };\n");
+    put(`mls-${ID}/l1/m/a.ts`, "import { definition } from './a.defs.js';\nexport const a = definition;\n");
+
+    const imported = build();
+    assert.notEqual(imported.status, 0, imported.stdout);
+    assert.match(imported.stderr, /aborted: _900001_\/l1\/m\/a\.js imports a defs file: \.\/a\.defs\.js\nDECISION \(Wagner/u);
+
+    put(`mls-${ID}/l1/m/a.ts`, "import type { definition } from './a.defs.js';\nexport const a: typeof definition | null = null;\n");
+    const clean = build();
+    assert.equal(clean.status, 0, `${clean.stdout}\n${clean.stderr}`);
+
+    // A def.js can only get to the output through a broken step: plant it in the emission the build copies from.
+    const cache = join(root, '.buildCache', 'emit', ID);
+    for (const key of readdirSync(cache)) put(`.buildCache/emit/${ID}/${key}/mls-${ID}/l1/m/a.defs.js`, 'export {};\n');
+    const carried = build();
+    assert.notEqual(carried.status, 0, carried.stdout);
+    assert.match(carried.stderr, /dist\/local carries 1 defs file\(s\): _900001_\/l1\/m\/a\.defs\.js\nDECISION \(Wagner/u);
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

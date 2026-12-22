@@ -36,6 +36,8 @@ import { existsSync, readdirSync, readFileSync, statSync, mkdirSync, writeFileSy
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { assertNoDefsImportOutsideTests } from './buildCI/pack.mjs';
+import { assertNoDefsOutput } from './defsRule.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -271,7 +273,12 @@ function buildCompiledZip(clientId, clientRoot, objDir, previousObjDirs) {
       const abs = join(absDir, entry.name);
       const zipPath = `${zipBase}/${entry.name}`;
       if (entry.isDirectory()) addTree(abs, zipPath);
-      else if (entry.isFile()) { addStableFile(zip, zipPath, readFileSync(abs)); jsFiles += 1; }
+      else if (entry.isFile()) {
+        const content = readFileSync(abs);
+        if (entry.name.endsWith('.js')) assertNoDefsImportOutsideTests(content.toString('utf8'), zipPath);
+        addStableFile(zip, zipPath, content);
+        jsFiles += 1;
+      }
     }
   };
   addTree(join(compiledRoot, 'l2'), `_${clientId}_/l2`);
@@ -302,6 +309,7 @@ function buildCompiledZip(clientId, clientRoot, objDir, previousObjDirs) {
     }
   }
   const out = join(objDir, 'compiled.zip');
+  assertNoDefsOutput(zip.getEntries().map((entry) => entry.entryName), relative(ROOT, out));
   return writeZipIfChanged(
     zip,
     out,

@@ -21,6 +21,8 @@
 
 import { spawnSync } from 'node:child_process';
 import { shipLevelsFor } from './buildCI/buildCI.mjs';
+import { assertNoDefsImportOutsideTests } from './buildCI/pack.mjs';
+import { assertNoDefsOutput, DEFS_EXCEPTIONS } from './defsRule.mjs';
 import { emitProject, rebaseSourceMapsInTree } from './emitProject.mjs';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -411,10 +413,11 @@ async function walkFiles(root) {
  * The only L4 defs a release still carries: the four platform catalogs of mls-102034. The server imports none of them,
  * but the New Release runs in the browser of the published app and only mounts after loading the four (mls-102035
  * `overlayValidation`, `level1Catalog`): without them the screen is blank.
- * Temporary: they leave when L2, What and L1 read them through `platformCatalog` of mls-102034, together with the same
- * line of the exceptions of the guard that forbids compiling a def.
+ * Temporary: they leave when L2, What and L1 read them through `platformCatalog` of mls-102034. The names come from
+ * their line of DEFS_EXCEPTIONS; whoever removes that line removes `emitL4Defs` too.
  */
-const PLATFORM_L4_DEFS = ['mdm', 'tdm', 'ddm', 'platform'].map((name) => `l4/ontology/${name}.defs.ts`);
+const PLATFORM_L4_DEFS = DEFS_EXCEPTIONS.find((row) => row.id === 'platform-catalogs').paths
+  .map((path) => path.replace(/^mls-102034\//u, ''));
 
 /**
  * Transpile those four (when mls-102034 is among `ids`) into `<destRoot>/_102034_/l4/ontology/` as `.defs.js`; they are
@@ -602,6 +605,16 @@ export async function assertLocalDistImportsResolve(localDist = LOCAL_DIST) {
     throw new Error(['Unresolved imports in dist/local.', ...lines].join('\n'));
   }
   log(`no leftover absolute imports (${jsFiles.length} js file(s) in dist/local)`);
+}
+
+// The end of the server build: no def of a module is left in dist/local, and only tests import one.
+export async function assertLocalDistHasNoDefs(localDist = LOCAL_DIST) {
+  const names = (await walkFiles(localDist)).map((file) => toPosix(relative(localDist, file)));
+  assertNoDefsOutput(names, 'dist/local');
+  for (const name of names.filter((file) => file.endsWith('.js'))) {
+    assertNoDefsImportOutsideTests(await readFile(join(localDist, name), 'utf8'), name);
+  }
+  log(`no defs in dist/local, and no import of one (${names.length} file(s))`);
 }
 
 // The cache keeps the compiler output. dist/local receives core, l1 and l2,
@@ -928,6 +941,7 @@ async function main() {
           run('node', ['scripts/processCssAfterCompile.mjs', '--dist', 'dist/local', ...projectIds]);
         });
         await timeStage('main.validateServer', () => validateServerOutput(config));
+        await timeStage('main.checkDefs', () => assertLocalDistHasNoDefs(LOCAL_DIST));
         // make the chosen client config discoverable at the projects-dir root
         await timeStage('main.writeRootConfig', async () => {
           await writeFile(resolve(ROOT, 'config.json'), `${JSON.stringify(config, null, 2)}\n`, 'utf8');
