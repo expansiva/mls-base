@@ -455,6 +455,29 @@ export async function copyContractSources(ids, destRoot) {
   return copied;
 }
 
+/** L1 folders whose defs the runtime reads. Not `adapters/persistence`: the table registry imports any `.ts` there. */
+const L1_DEF_SOURCE_RE = /^l1\/[^/]+\/(?:layer_2_application\/(?:requests|usecases|workflows)|layer_1_external\/(?:adapters\/http\/controllers|auth|adapters\/integration))\/[^/]+\.defs\.ts$/u;
+
+/**
+ * Copy the L1 def sources the runtime reads, as text, into `<destRoot>/_<id>_/l1/...`. The runtime parses the
+ * `definition` object out of this text; nothing here compiles or rewrites it.
+ */
+export async function copyL1DefSources(ids, destRoot) {
+  let copied = 0;
+  for (const id of ids) {
+    const root = join(projectDir(id), 'l1');
+    for (const file of await walkFiles(root)) {
+      const rel = toPosix(relative(projectDir(id), file));
+      if (!L1_DEF_SOURCE_RE.test(rel)) continue;
+      const dest = resolve(destRoot, `_${id}_`, rel);
+      await mkdir(dirname(dest), { recursive: true });
+      await cp(file, dest);
+      copied += 1;
+    }
+  }
+  return copied;
+}
+
 /**
  * Copy every project's l3 ASSET payload into `<destRoot>/_<id>_/l3/...`.
  *
@@ -751,6 +774,9 @@ async function buildServer(ids, clientId, { release = false } = {}) {
   });
   await timeStage('buildServer.copyContractSources', async () => {
     log(`copied ${await copyContractSources(ids, LOCAL_DIST)} L2 contract source(s) to dist/local`);
+  });
+  await timeStage('buildServer.copyL1DefSources', async () => {
+    log(`copied ${await copyL1DefSources(ids, LOCAL_DIST)} L1 def source(s) to dist/local`);
   });
   await timeStage('buildServer.checkImports', () => assertLocalDistImportsResolve(LOCAL_DIST));
 }

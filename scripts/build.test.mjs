@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   buildWeb,
   copyContractSources,
+  copyL1DefSources,
   copyL3Assets,
   emitL4Defs,
   collectProjectTsFiles,
@@ -656,5 +657,34 @@ test('copyContractSources: só l2/<módulo>/web/contracts/*.defs.ts vai, como te
   assert.equal(await copyContractSources([ID], dest), 1);
   assert.deepEqual(listFiles(dest).map((file) => relative(dest, file)), [join(`_${ID}_`, 'l2', 'modX', 'web', 'contracts', 'page.defs.ts')]);
   assert.equal(readFileSync(join(dest, `_${ID}_`, 'l2', 'modX', 'web', 'contracts', 'page.defs.ts'), 'utf8'), text);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('copyL1DefSources: só os defs das seis pastas do l1 vão, como texto', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'rt394a-'));
+  const proj = join(root, `mls-${ID}`);
+  const put = (rel, text) => {
+    mkdirSync(dirname(join(proj, rel)), { recursive: true });
+    writeFileSync(join(proj, rel), text);
+  };
+  const wanted = [
+    'l1/modX/layer_2_application/requests/a.defs.ts',
+    'l1/modX/layer_2_application/usecases/b.defs.ts',
+    'l1/modX/layer_2_application/workflows/c.defs.ts',
+    'l1/modX/layer_1_external/adapters/http/controllers/d.defs.ts',
+    'l1/modX/layer_1_external/auth/authorityMap.defs.ts',
+    'l1/modX/layer_1_external/adapters/integration/outbound.defs.ts',
+  ];
+  for (const rel of wanted) put(rel, `export const definition = {"at":"${rel}"} as const;\n`);
+  put('l1/modX/layer_1_external/adapters/persistence/t.defs.ts', 'export const definition = {};\n');
+  put('l1/modX/layer_2_application/ports/p.defs.ts', 'export const definition = {};\n');
+  put('l1/modX/layer_3_domain/entities/e.defs.ts', 'export const definition = {};\n');
+  put('l1/modX/layer_2_application/requests/a.ts', 'export const x = 1;\n');
+  put('l2/modX/layer_2_application/requests/z.defs.ts', 'export const definition = {};\n');
+  setProjectRoot(ID, proj);
+  const dest = join(root, 'dist-local');
+  assert.equal(await copyL1DefSources([ID], dest), wanted.length);
+  assert.deepEqual(listFiles(dest).map((file) => relative(dest, file)).sort(), wanted.map((rel) => join(`_${ID}_`, rel)).sort());
+  for (const rel of wanted) assert.equal(readFileSync(join(dest, `_${ID}_`, rel), 'utf8'), readFileSync(join(proj, rel), 'utf8'));
   rmSync(root, { recursive: true, force: true });
 });
