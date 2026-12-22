@@ -648,7 +648,9 @@ export async function assertLocalDistImportsResolve(localDist = LOCAL_DIST) {
 
 // The cache keeps the compiler output. dist/local receives core, l1 and l2,
 // then the import rewrite. l4 stays in the cache for the browser zip.
-async function copyEmittedProject(id, dir) {
+// The l1 defs are left out: the runtime reads their source text (copyL1DefSources). The `filter` of `cp` still creates
+// every folder, so a folder with only defs exists empty; the table registry fails for the whole app on a missing one.
+export async function copyEmittedProject(id, dir) {
   const src = join(dir, `mls-${id}`);
   const target = join(LOCAL_DIST, `_${id}_`);
   await rm(target, { recursive: true, force: true });
@@ -656,7 +658,8 @@ async function copyEmittedProject(id, dir) {
   for (const seg of TS_SEGMENTS) {
     const from = join(src, seg);
     if (!existsSync(from)) continue;
-    await cp(from, join(target, seg), { recursive: true });
+    const filter = seg === 'l1' ? (source) => !/\.defs\.js(\.map)?$/u.test(source) : undefined;
+    await cp(from, join(target, seg), { recursive: true, filter });
     await rebaseSourceMapsInTree(from, join(target, seg));
   }
   const typesFrom = join(dir, 'types');

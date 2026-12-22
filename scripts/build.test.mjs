@@ -9,6 +9,7 @@ import {
   buildWeb,
   copyContractSources,
   copyL1DefSources,
+  copyEmittedProject,
   copyL3Assets,
   emitL4Defs,
   collectProjectTsFiles,
@@ -687,4 +688,25 @@ test('copyL1DefSources: só os defs das seis pastas do l1 vão, como texto', asy
   assert.deepEqual(listFiles(dest).map((file) => relative(dest, file)).sort(), wanted.map((rel) => join(`_${ID}_`, rel)).sort());
   for (const rel of wanted) assert.equal(readFileSync(join(dest, `_${ID}_`, rel), 'utf8'), readFileSync(join(proj, rel), 'utf8'));
   rmSync(root, { recursive: true, force: true });
+});
+
+test('copyEmittedProject: o .defs.js do l1 não chega ao dist, e a pasta continua existindo', async () => {
+  const cache = mkdtempSync(join(tmpdir(), 'rt394d-'));
+  const target = join(MLS_BASE, 'dist', 'local', `_${ID}_`);
+  const put = (rel) => {
+    mkdirSync(dirname(join(cache, `mls-${ID}`, rel)), { recursive: true });
+    writeFileSync(join(cache, `mls-${ID}`, rel), rel.endsWith('.map') ? '{"version":3,"sources":[],"mappings":""}' : 'export {};\n');
+  };
+  const out = ['l1/m/onlyDefs/t.defs.js', 'l1/m/onlyDefs/t.defs.js.map', 'l1/m/mixed/x.defs.js', 'l1/m/mixed/x.defs.js.map'];
+  const kept = ['l1/m/mixed/x.js', 'l2/m/x.defs.js', 'l2/gen/fixtures/case/l1/m/x.defs.js'];
+  [...out, ...kept].forEach(put);
+  try {
+    await copyEmittedProject(ID, cache);
+    for (const rel of out) assert.equal(existsSync(join(target, rel)), false, rel);
+    for (const rel of kept) assert.equal(existsSync(join(target, rel)), true, rel);
+    assert.deepEqual(readdirSync(join(target, 'l1/m/onlyDefs')), []);
+  } finally {
+    rmSync(target, { recursive: true, force: true });
+    rmSync(cache, { recursive: true, force: true });
+  }
 });
