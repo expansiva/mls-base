@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { deriveMemberRoles, projectModuleIds } from './benchRoles.mjs';
-import { accessDefs, sourceCopy } from './benchRolesFixture.mjs';
+import { accessDefs, accessDefsActors, moduleDefs, sourceCopy } from './benchRolesFixture.mjs';
 
 const config = (...ids) => ({ projects: { 102047: { type: 'client', modules: ids.map((moduleId) => ({ moduleId })) } } });
 
@@ -23,7 +23,9 @@ test('roles are the person types of every module, in config order then actor ord
     roles: ['modB.Gamma', 'modA.Alpha', 'modA.Beta'],
     authorities: ['modB:actor0', 'modB:actor1', 'modA:actor0', 'modA:actor1', 'modA:actor2', 'modA:actor3'],
     personAuthorities: ['modB:actor0', 'modA:actor1', 'modA:actor2', 'modA:actor3'],
+    roleNames: {},
     modulesWithoutAccess: [],
+    modulesWithoutTitle: ['modB', 'modA'],
     skipped: null,
   });
 });
@@ -35,7 +37,9 @@ test('a module without access.defs.ts is skipped and listed; a module with no pe
     roles: ['modC.Delta'],
     authorities: ['modA:actor0', 'modA:actor1', 'modC:actor0'],
     personAuthorities: ['modC:actor0'],
+    roleNames: {},
     modulesWithoutAccess: ['modB'],
+    modulesWithoutTitle: ['modA', 'modC'],
     skipped: null,
   });
 });
@@ -87,4 +91,43 @@ test('no source copy, no versionRef, an unknown ref or no module give no roles a
     'the release config lists no module for the project',
     'no source copy of the project',
   ]);
+});
+
+test('names are read at versionRef, not from the working copy', async () => {
+  const actor = (title) => accessDefsActors([{ actorId: 'actorA', kind: 'internal', personEntity: 'Alpha', title }]);
+  const { root, shas } = sourceCopy([
+    { 'l4/modA/access.defs.ts': actor('Old actor'), 'l4/modA/module.defs.ts': moduleDefs('Old module') },
+    { 'l4/modA/access.defs.ts': actor('New actor'), 'l4/modA/module.defs.ts': moduleDefs('New module') },
+  ]);
+  writeFileSync(path.join(root, 'l4/modA/access.defs.ts'), actor('Dirty actor'));
+  writeFileSync(path.join(root, 'l4/modA/module.defs.ts'), moduleDefs('Dirty module'));
+  const atFirst = await deriveMemberRoles({ config: config('modA'), projectId: '102047', appRoot: root, versionRef: shas[0] });
+  const atHead = await deriveMemberRoles({ config: config('modA'), projectId: '102047', appRoot: root, versionRef: shas[1] });
+  assert.deepEqual(atFirst.roleNames, { modA: { title: 'Old module', actors: { actorA: 'Old actor' } } });
+  assert.deepEqual(atFirst.modulesWithoutTitle, []);
+  assert.deepEqual(atHead.roleNames, { modA: { title: 'New module', actors: { actorA: 'New actor' } } });
+});
+
+test('a missing or broken module.defs.ts leaves the name off and does not stop the prepare', async () => {
+  const access = accessDefsActors([
+    { actorId: 'actorA', kind: 'internal', personEntity: 'Alpha', title: 'Actor A' },
+    { actorId: 'actorB', kind: 'internal', personEntity: '', },
+  ]);
+  const missing = sourceCopy([{ 'l4/modA/access.defs.ts': access }]);
+  const untitled = sourceCopy([{ 'l4/modA/access.defs.ts': access, 'l4/modA/module.defs.ts': moduleDefs() }]);
+  const blank = sourceCopy([{
+    'l4/modA/access.defs.ts': accessDefsActors([{ actorId: 'actorA', kind: 'internal', personEntity: 'Alpha', title: '   ' }]),
+    'l4/modA/module.defs.ts': moduleDefs('   '),
+  }]);
+  const broken = sourceCopy([{ 'l4/modA/access.defs.ts': access, 'l4/modA/module.defs.ts': 'export default {{ not typescript' }]);
+  const expectActors = { modA: { actors: { actorA: 'Actor A' } } };
+  const blankDerived = await deriveMemberRoles({ config: config('modA'), projectId: '102047', appRoot: blank.root, versionRef: blank.shas[0] });
+  assert.deepEqual(blankDerived.roleNames, {});
+  assert.deepEqual(blankDerived.modulesWithoutTitle, ['modA']);
+  for (const copy of [missing, untitled, broken]) {
+    const derived = await deriveMemberRoles({ config: config('modA'), projectId: '102047', appRoot: copy.root, versionRef: copy.shas[0] });
+    assert.deepEqual(derived.roleNames, expectActors);
+    assert.deepEqual(derived.modulesWithoutTitle, ['modA']);
+    assert.deepEqual(derived.roles, ['modA.Alpha']);
+  }
 });

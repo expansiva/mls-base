@@ -17,12 +17,30 @@ function git(cwd, args) {
   return result.stdout.trim();
 }
 
-/** The shape of a real `access.defs.ts`: a type import, `as const satisfies`, a default export. */
-export function accessDefs(entities, schemaVersion = ACCESS_SCHEMA_VERSION) {
-  const actors = entities.map((personEntity, index) => ({ actorId: `actor${index}`, kind: 'internal', personEntity }));
+function accessSource(actors, schemaVersion) {
   return `import type { Ns5AccessArtifact, Ns5Readonly } from '/_102035_/l2/solution/types.js';\n\n`
     + `export const moduleAccess = ${JSON.stringify({ schemaVersion, moduleName: 'm', actors }, null, 2)} as const satisfies Ns5Readonly<Ns5AccessArtifact>;\n\n`
     + `export type ModuleAccessType = typeof moduleAccess;\n\nexport default moduleAccess;\n`;
+}
+
+/** The shape of a real `access.defs.ts`: a type import, `as const satisfies`, a default export. */
+export function accessDefs(entities, schemaVersion = ACCESS_SCHEMA_VERSION) {
+  const actors = entities.map((personEntity, index) => ({ actorId: `actor${index}`, kind: 'internal', personEntity }));
+  return accessSource(actors, schemaVersion);
+}
+
+/** Same file, with the actor records the caller gives (`actorId`, `personEntity`, optional `title`). */
+export function accessDefsActors(actors, schemaVersion = ACCESS_SCHEMA_VERSION) {
+  return accessSource(actors, schemaVersion);
+}
+
+/** The shape of a real `module.defs.ts`. Omit `title` for a file that imports and has no name. */
+export function moduleDefs(title) {
+  const body = { schemaVersion: '2026-09-10-ns5-module-v2', moduleName: 'm' };
+  if (title !== undefined) body.title = title;
+  return `import type { Ns5ModuleArtifact, Ns5Readonly } from '/_102035_/l2/solution/types.js';\n\n`
+    + `export const moduleDef = ${JSON.stringify(body, null, 2)} as const satisfies Ns5Readonly<Ns5ModuleArtifact>;\n\n`
+    + `export default moduleDef;\n`;
 }
 
 /** A source copy with one commit per `steps` entry; returns the repo and the sha of each commit. */

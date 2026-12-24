@@ -203,6 +203,34 @@ function personaByAlias(list, alias) {
   return found[0];
 }
 
+function displayName(value) {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/** Written only when some module or actor has a display name. Blank text stays off the manifest. */
+function manifestRoleNames(roleNames) {
+  if (roleNames == null) return undefined;
+  if (typeof roleNames !== 'object' || Array.isArray(roleNames)) throw new Error('roleNames must be an object');
+  const names = {};
+  for (const [moduleId, entry] of Object.entries(roleNames)) {
+    if (entry == null || typeof entry !== 'object') continue;
+    const actors = {};
+    if (entry.actors != null && typeof entry.actors === 'object' && !Array.isArray(entry.actors)) {
+      for (const [actorId, title] of Object.entries(entry.actors)) {
+        const text = displayName(title);
+        if (text) actors[actorId] = text;
+      }
+    }
+    const next = { actors };
+    const title = displayName(entry.title);
+    if (title) next.title = title;
+    if (title || Object.keys(actors).length > 0) names[moduleId] = next;
+  }
+  return Object.keys(names).length > 0 ? names : undefined;
+}
+
 /** `alias=module:actor` items → authorities per persona; a repeat is an error. Every alias present, maybe empty. */
 export function authoritiesByAlias(items = []) {
   const byAlias = Object.fromEntries(ALIASES.map((alias) => [alias, []]));
@@ -216,7 +244,7 @@ export function authoritiesByAlias(items = []) {
 }
 
 /** `noAlpha`: the bench runs without the alpha super user and with the screen's refusal on (read by the app from this file). */
-export function buildManifest({ projectId, mdm, cm, cookieKey, origins, authorities = [], noAlpha = false }) {
+export function buildManifest({ projectId, mdm, cm, cookieKey, origins, authorities = [], noAlpha = false, roleNames }) {
   if (typeof noAlpha !== 'boolean') throw new Error('noAlpha must be a boolean');
   const authoritiesOf = authoritiesByAlias(authorities);
   const id = assertProjectId(projectId);
@@ -265,7 +293,7 @@ export function buildManifest({ projectId, mdm, cm, cookieKey, origins, authorit
       authorities: authoritiesOf[alias],
     };
   }
-  return {
+  const manifest = {
     schema: 1,
     scope: 'lima',
     projectId: id,
@@ -279,6 +307,9 @@ export function buildManifest({ projectId, mdm, cm, cookieKey, origins, authorit
     noAlpha,
     personas,
   };
+  const names = manifestRoleNames(roleNames);
+  if (names) manifest.roleNames = names;
+  return manifest;
 }
 
 export function keepCookieKey(previous, nextBytes = randomBytes(32)) {
@@ -454,6 +485,7 @@ export function runOnVm(options) {
     origins: slot.origins,
     authorities,
     noAlpha,
+    roleNames: options.roleNames,
   });
   publishManifest(manifestFile, manifest, fs);
   // What the manifest said before this run: the app only reads it at start, so a change of mode needs a restart.

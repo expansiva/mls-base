@@ -84,6 +84,36 @@ function personTypesOf(defs, label) {
   return types;
 }
 
+/** A display name is decoration. Blank text is "no title" (the bench loader rejects it). */
+function displayTitle(value) {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/**
+ * `title` of `l4/<moduleId>/module.defs.ts` at `versionRef`.
+ * A missing file, a file that does not import, or a missing title does not stop the prepare.
+ * @returns {Promise<string | undefined>}
+ */
+async function moduleTitleAt(run, appRoot, versionRef, moduleId) {
+  const rel = `l4/${moduleId}/module.defs.ts`;
+  const present = run(appRoot, ['cat-file', '-e', `${versionRef}:${rel}`]);
+  if (present.status !== 0) return undefined;
+  const shown = run(appRoot, ['show', `${versionRef}:${rel}`]);
+  if (shown.status !== 0) {
+    console.error(`[bench] ${rel} could not be read at ${versionRef.slice(0, 7)}: ${String(shown.stderr).trim()}`);
+    return undefined;
+  }
+  try {
+    const mod = await importDefs(shown.stdout, rel);
+    return displayTitle(mod.default?.title);
+  } catch (error) {
+    console.error(`[bench] ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
+}
+
 /**
  * `<moduleId>.<personEntity>` for every person actor of every module of the project, read at `versionRef`.
  * Order: modules as the release config lists them, then the actors as the module declares them; no repeats.
@@ -91,10 +121,15 @@ function personTypesOf(defs, label) {
  * is an error. No source copy, no `versionRef` or a ref the copy does not have → no roles, with the reason.
  * `authorities` is `<moduleId>:<actorId>` of every actor of every module (person or not), same reading and order.
  * `personAuthorities` is the same form for the actors that have a `personEntity` only, in the same order.
- * @returns {Promise<{ roles: string[], authorities: string[], personAuthorities: string[], modulesWithoutAccess: string[], skipped: string | null }>}
+ * `roleNames` is the optional display names: `title` from `module.defs.ts` and `actors[].title` from `access.defs.ts`.
+ * A module whose `module.defs.ts` is missing, does not import, or has no title is listed in `modulesWithoutTitle`.
+ * @returns {Promise<{ roles: string[], authorities: string[], personAuthorities: string[], roleNames: Record<string, { title?: string, actors: Record<string, string> }>, modulesWithoutAccess: string[], modulesWithoutTitle: string[], skipped: string | null }>}
  */
 export async function deriveMemberRoles({ config, projectId, appRoot, versionRef, run = git }) {
-  const none = (skipped) => ({ roles: [], authorities: [], personAuthorities: [], modulesWithoutAccess: [], skipped });
+  const none = (skipped) => ({
+    roles: [], authorities: [], personAuthorities: [], roleNames: {},
+    modulesWithoutAccess: [], modulesWithoutTitle: [], skipped,
+  });
   const modules = projectModuleIds(config, projectId);
   if (modules.length === 0) return none('the release config lists no module for the project');
   if (typeof versionRef !== 'string' || !/^[0-9a-f]{7,40}$/i.test(versionRef)) return none('release.json has no versionRef');
@@ -105,7 +140,9 @@ export async function deriveMemberRoles({ config, projectId, appRoot, versionRef
   const roles = [];
   const authorities = [];
   const personAuthorities = [];
+  const roleNames = {};
   const modulesWithoutAccess = [];
+  const modulesWithoutTitle = [];
   for (const moduleId of modules) {
     const rel = `l4/${moduleId}/access.defs.ts`;
     const present = run(appRoot, ['cat-file', '-e', `${versionRef}:${rel}`]);
@@ -118,7 +155,13 @@ export async function deriveMemberRoles({ config, projectId, appRoot, versionRef
     const mod = await importDefs(shown.stdout, rel);
     const types = personTypesOf(mod.default, rel); // also checks the default export, schemaVersion and actors
     const personActors = personActorIdsOf(mod.default);
-    for (const actorId of actorIdsOf(mod.default, rel)) {
+    const ids = actorIdsOf(mod.default, rel);
+    const actorTitles = {};
+    for (const actor of mod.default.actors) {
+      const title = displayTitle(actor?.title);
+      if (title && ids.includes(actor.actorId) && actorTitles[actor.actorId] === undefined) actorTitles[actor.actorId] = title;
+    }
+    for (const actorId of ids) {
       authorities.push(`${moduleId}:${actorId}`);
       if (personActors.has(actorId)) personAuthorities.push(`${moduleId}:${actorId}`);
     }
@@ -126,6 +169,11 @@ export async function deriveMemberRoles({ config, projectId, appRoot, versionRef
       const role = `${moduleId}.${type}`;
       if (!roles.includes(role)) roles.push(role);
     }
+    const title = await moduleTitleAt(run, appRoot, versionRef, moduleId);
+    if (!title) modulesWithoutTitle.push(moduleId);
+    if (title || Object.keys(actorTitles).length > 0) {
+      roleNames[moduleId] = title ? { title, actors: actorTitles } : { actors: actorTitles };
+    }
   }
-  return { roles, authorities, personAuthorities, modulesWithoutAccess, skipped: null };
+  return { roles, authorities, personAuthorities, roleNames, modulesWithoutAccess, modulesWithoutTitle, skipped: null };
 }

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { accessDefs, sourceCopy } from './benchRolesFixture.mjs';
+import { accessDefs, accessDefsActors, moduleDefs, sourceCopy } from './benchRolesFixture.mjs';
+import { authoritiesByAlias } from '../../scripts/runtime/prepareLocalTestBench.mjs';
 import { dispatch } from './sessionVm.mjs';
 import {
   BenchError, PROBE_ACTIVITY_SQL, PROBE_COUNT_SQL, PROBE_DATABASE_SQL, PROBE_DEPENDENTS_SQL, PROBE_SCOPE_SQL, prepareBench, probeWithPg, vmBenchScript,
@@ -215,6 +216,7 @@ test('a release without an onboarding block is ready without the seed', async ()
     reason: 'release config has no onboarding block',
     rolesSkipped: 'the release config lists no module for the project',
     modulesWithoutAccess: [],
+    modulesWithoutTitle: [],
     personas: null,
   });
   assert.equal(receipt.limits.includes('no test logins: the project has no onboarding block yet'), true);
@@ -246,6 +248,7 @@ test('without onboarding the seed gets every person type of the project from its
   assert.equal(authorities.some((item) => item.startsWith('semPapel=')), false);
   assert.deepEqual(receipt.seed.authorities, { responsavel: 0, membro: 0, semPapel: 0 }); // the stub manifest carries none
   assert.deepEqual(receipt.seed.modulesWithoutAccess, ['modB']);
+  assert.deepEqual(receipt.seed.modulesWithoutTitle, ['modA', 'modC']);
   assert.equal(receipt.seed.skipped, undefined);
   assert.equal(receipt.seed.ok, true);
   assert.equal(receipt.seed.companyMdmId, 'co-1');
@@ -816,4 +819,91 @@ test('--authority of the tester reaches the seed on top of the L4 actors', async
   const pairs = box.seedArgv[0].flatMap((arg, index, all) => (arg === '--authority' ? [all[index + 1]] : []));
   assert.equal(pairs.includes('responsavel=monitor:admin'), true);
   assert.equal(pairs.includes('membro=repoHost:admin'), true);
+});
+
+const NAMED_ACCESS = accessDefsActors([{ actorId: 'actorA', kind: 'internal', personEntity: 'Alpha', title: 'Actor A' }]);
+const NAMED_L4 = { modules: ['modA'], steps: [{ 'l4/modA/access.defs.ts': NAMED_ACCESS, 'l4/modA/module.defs.ts': moduleDefs('Module A') }] };
+const ROLE_NAMES_SAMPLE = { modA: { title: 'Module A', actors: { actorA: 'Actor A' } } };
+
+function seedMdm() {
+  return {
+    organizationKey: 'org-bench',
+    companyMdmId: 'company-1',
+    cmOrgId: 'runtime-test:102047',
+    personas: [
+      { alias: 'responsavel', email: 'responsavel.102047@runtime.test', name: 'Bench responsible', sub: 'local-test:102047:responsavel', personMdmId: 'mdm-r' },
+      { alias: 'membro', email: 'membro.102047@runtime.test', name: 'Bench member', sub: 'local-test:102047:membro', personMdmId: 'mdm-m' },
+      { alias: 'semPapel', email: 'semPapel.102047@runtime.test', name: 'Bench no role', sub: 'local-test:102047:semPapel', personMdmId: 'mdm-s' },
+    ],
+  };
+}
+
+function seedCm() {
+  return {
+    storagePrefix: 'desenv_',
+    personas: [
+      { alias: 'responsavel', email: 'responsavel.102047@runtime.test', sub: 'local-test:102047:responsavel', cmUserId: 'cm-r' },
+      { alias: 'membro', email: 'membro.102047@runtime.test', sub: 'local-test:102047:membro', cmUserId: 'cm-m' },
+      { alias: 'semPapel', email: 'semPapel.102047@runtime.test', sub: 'local-test:102047:semPapel', cmUserId: 'cm-s' },
+    ],
+  };
+}
+
+test('an authority the L4 already issued is not stacked, and runSeed receives roleNames', async () => {
+  const tree = benchTree({ noOnboarding: true, organization: true, l4: NAMED_L4 });
+  const logFile = path.join(tree.root, 'log.ndjson');
+  const box = harness(tree, logFile);
+  let seen;
+  const receipt = await box.run('migrate', {
+    extraAuthorities: ['responsavel=modA:actorA', 'semPapel=modB:actorB', 'semPapel=modB:actorB'],
+    priorMigrate: {
+      ok: true,
+      script: path.join(tree.release, 'dist', 'local', '_102034_', 'l1', 'scripts', 'migrate.js'),
+      database: 'collab_app_test',
+      projectId: '102047',
+    },
+    runSeed: (info) => {
+      seen = info;
+      return { manifestFile: '/etc/collab/local-tests/102047.json', manifest: manifest(), previousNoAlpha: false };
+    },
+  });
+  const pairs = seen.argv.flatMap((arg, index, all) => (arg === '--authority' ? [all[index + 1]] : []));
+  assert.deepEqual(pairs, [
+    'responsavel=modA:actorA', 'membro=modA:actorA', 'semPapel=modB:actorB', 'semPapel=modB:actorB',
+  ]);
+  assert.throws(() => authoritiesByAlias(pairs), /repeated/);
+  assert.deepEqual(seen.roleNames, ROLE_NAMES_SAMPLE);
+  assert.equal(receipt.seed.ok, true);
+  assert.deepEqual(receipt.seed.modulesWithoutTitle, []);
+});
+
+test('runOnVm receives the same roleNames and keeps the L4 authority once', async () => {
+  const tree = benchTree({ noOnboarding: true, organization: true, l4: NAMED_L4 });
+  const logFile = path.join(tree.root, 'log.ndjson');
+  const box = harness(tree, logFile);
+  const manifestDir = path.join(tree.root, 'manifests');
+  const baseSpawn = recordingSpawn(logFile);
+  const receipt = await box.run('migrate', {
+    manifestDir,
+    extraAuthorities: ['responsavel=modA:actorA'],
+    priorMigrate: {
+      ok: true,
+      script: path.join(tree.release, 'dist', 'local', '_102034_', 'l1', 'scripts', 'migrate.js'),
+      database: 'collab_app_test',
+      projectId: '102047',
+    },
+    runSeed: undefined,
+    spawnSync: (cmd, args = [], opts = {}) => {
+      const text = args.map(String).join(' ');
+      if (cmd === 'node' && text.includes('seedLocalTest.js')) return { status: 0, stdout: `${JSON.stringify(seedMdm())}\n`, stderr: '' };
+      if (cmd === 'node' && text.includes('seedLocalTestCm.mjs')) return { status: 0, stdout: `${JSON.stringify(seedCm())}\n`, stderr: '' };
+      return baseSpawn(cmd, args, opts);
+    },
+  });
+  assert.equal(receipt.ok, true);
+  const saved = JSON.parse(readFileSync(path.join(manifestDir, '102047.json'), 'utf8'));
+  assert.deepEqual(saved.roleNames, ROLE_NAMES_SAMPLE);
+  assert.deepEqual(saved.personas.responsavel.authorities, ['modA:actorA']);
+  assert.deepEqual(saved.personas.membro.authorities, ['modA:actorA']);
+  assert.deepEqual(receipt.seed.modulesWithoutTitle, []);
 });

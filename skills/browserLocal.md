@@ -138,6 +138,8 @@ Trocar de pessoa não reinicia o app. Desligar é apagar as duas linhas e `pm2 d
 
 Dois perfis limpos da ferramenta, um por pessoa. `open` só uma vez por sessão: `open` numa sessão que já existe relança o browser com cookies vazios (medido em 18/10/2026). Depois dele, navegar com `goto`. Sessão sem cookie (novo `open`, ou o idle da sessão headless) cai no login de teste da lima (`CBE_TEST_*`), que grava um `cauth` falso, e o `/session/info` vem sem pessoa: basta selecionar de novo, porque o login com a pessoa selecionada expira esse `cauth`. Para uma rodada longa, abrir com `--idle-timeout=3600000`. Clicar só depois de o seletor carregar. Sem outra aba dessa origem durante a troca: o seletor apaga `msgDB`, `serviceCollabMessages` e `collabMessages_userId` e, se outra aba bloquear o IndexedDB, não troca a sessão. Sem perfil humano e sem o Google Chrome de marca.
 
+A página `/__test/session` deixa escolher módulo, papel e pessoa. A entrada por alias continua.
+
 ```
 rtk pnpm run browser -- --lima-session codex-ts01 -s=codex-ts01-responsavel open --idle-timeout=3600000 http://localhost:2047/__test/session
 rtk pnpm run browser -- -s=codex-ts01-responsavel click "getByRole('button', { name: 'responsavel' })"

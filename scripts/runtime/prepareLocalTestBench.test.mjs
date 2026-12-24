@@ -572,3 +572,24 @@ test('--no-alpha vai ao manifesto como noAlpha, sem a opção grava false, e o m
   assert.throws(() => buildManifest({ projectId: '102047', mdm: mdmFragment(), cm: cmFragment(), cookieKey: 'k'.repeat(32), origins: [`http://localhost:${box.port}`, `http://127.0.0.1:${box.port}`], noAlpha: 'yes' }), /noAlpha must be a boolean/);
   rmSync(box.base, { recursive: true, force: true });
 });
+
+/** Same object as the sample loaded by localTestConfig.test.ts. The two files do not import each other. */
+const ROLE_NAMES_SAMPLE = { modA: { title: 'Module A', actors: { actorA: 'Actor A' } } };
+
+test('roleNames is written only when some name exists', () => {
+  const box = fixture();
+  const argv = ['--project', '102047', '--runtime-root', box.alias, '--cm-root', box.cmRoot];
+  const origins = [`http://localhost:${box.port}`, `http://127.0.0.1:${box.port}`];
+  const base = { projectId: '102047', mdm: mdmFragment(), cm: cmFragment(), cookieKey: 'k'.repeat(32), origins };
+  assert.deepEqual(buildManifest({ ...base, roleNames: ROLE_NAMES_SAMPLE }).roleNames, ROLE_NAMES_SAMPLE);
+  assert.equal('roleNames' in buildManifest(base), false);
+  assert.equal('roleNames' in buildManifest({ ...base, roleNames: {} }), false);
+  assert.equal('roleNames' in buildManifest({ ...base, roleNames: { modA: { actors: {} } } }), false);
+  const written = runOnVm({
+    argv, spawnSync: spawner([]), manifestDir: path.join(box.base, 'manifests'), roleNames: ROLE_NAMES_SAMPLE,
+  });
+  assert.deepEqual(JSON.parse(readFileSync(written.manifestFile, 'utf8')).roleNames, ROLE_NAMES_SAMPLE);
+  const empty = runOnVm({ argv, spawnSync: spawner([]), manifestDir: path.join(box.base, 'manifests-empty'), roleNames: {} });
+  assert.equal(Object.hasOwn(JSON.parse(readFileSync(empty.manifestFile, 'utf8')), 'roleNames'), false);
+  rmSync(box.base, { recursive: true, force: true });
+});

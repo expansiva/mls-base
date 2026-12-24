@@ -435,7 +435,10 @@ export async function prepareBench(input) {
   // Person roles come from the project's own L4, read before anything is touched: a broken defs file stops here.
   // A release with an `onboarding` block registers people through it and derives no role.
   const rolesFrom = config.onboarding != null
-    ? { roles: [], authorities: [], personAuthorities: [], modulesWithoutAccess: [], skipped: 'the release config has an onboarding block' }
+    ? {
+      roles: [], authorities: [], personAuthorities: [], roleNames: {},
+      modulesWithoutAccess: [], modulesWithoutTitle: [], skipped: 'the release config has an onboarding block',
+    }
     : await deriveMemberRoles({
       config,
       projectId,
@@ -622,6 +625,7 @@ export async function prepareBench(input) {
         reason: 'release config has no onboarding block',
         ...(rolesFrom.skipped ? { rolesSkipped: rolesFrom.skipped } : {}),
         modulesWithoutAccess: rolesFrom.modulesWithoutAccess,
+        modulesWithoutTitle: rolesFrom.modulesWithoutTitle,
         personas: null,
       };
       baseReceipt.limits = baseReceipt.limits.concat(['no test logins: the project has no onboarding block yet']);
@@ -631,14 +635,29 @@ export async function prepareBench(input) {
       for (const role of rolesFrom.roles) seedArgv.push('--member-role', role);
       // The bench session issues every actor of the project's modules to the responsible persona, only the actors
       // tied to a person type to the member, and nothing to semPapel.
-      for (const authority of rolesFrom.authorities) seedArgv.push('--authority', `responsavel=${authority}`);
-      for (const authority of rolesFrom.personAuthorities) seedArgv.push('--authority', `membro=${authority}`);
-      // Asked for by the tester on this run (`lima prepare --authority`): the seed validates the shape and refuses a repeat.
-      for (const authority of extraAuthorities) seedArgv.push('--authority', authority);
+      const issued = new Set();
+      for (const authority of rolesFrom.authorities) {
+        const item = `responsavel=${authority}`;
+        issued.add(item);
+        seedArgv.push('--authority', item);
+      }
+      for (const authority of rolesFrom.personAuthorities) {
+        const item = `membro=${authority}`;
+        issued.add(item);
+        seedArgv.push('--authority', item);
+      }
+      // Asked for by the tester on this run (`lima prepare --authority`). One already issued by the L4 is not
+      // stacked again. A repeat that is not already in the list still reaches authoritiesByAlias, which refuses it.
+      for (const authority of extraAuthorities) {
+        if (issued.has(authority)) continue;
+        seedArgv.push('--authority', authority);
+      }
+      const seedCall = { argv: seedArgv, cwd: slot.resolvedRoot, roleNames: rolesFrom.roleNames };
       const seed = input.runSeed
-        ? input.runSeed({ argv: seedArgv, cwd: slot.resolvedRoot })
+        ? input.runSeed(seedCall)
         : runOnVm({
           argv: seedArgv,
+          roleNames: rolesFrom.roleNames,
           spawnSync: spawn,
           ...(input.manifestDir ? { manifestDir: input.manifestDir } : {}),
         });
@@ -670,6 +689,7 @@ export async function prepareBench(input) {
         memberRoles: rolesFrom.roles,
         authorities: Object.fromEntries(BENCH_ALIASES.map((alias) => [alias, manifest.personas[alias].authorities?.length ?? 0])),
         modulesWithoutAccess: rolesFrom.modulesWithoutAccess,
+        modulesWithoutTitle: rolesFrom.modulesWithoutTitle,
         companyMdmId: manifest.companyMdmId,
         organizationKey: manifest.organizationKey,
         personas,

@@ -107,7 +107,7 @@ Depois abre as jars com `--lima-session tester-<rodada>` e dá o `end` ao termin
 
 **Autoridade extra por persona (`--authority <alias>=<módulo>:<ator>`, só no `prepare`, repetível):** soma uma autoridade a `responsavel`, `membro` ou `semPapel` além dos atores lidos do L4 (ex.: `--authority responsavel=monitor:admin --authority membro=repoHost:admin`, para provar a tela `/monitor/external-systems`; o ator `<m>:admin` não vem do L4). Vai no manifesto da bancada: um `prepare` sem a opção a tira. Não rodar o seed interno à mão.
 
-**Modo sem alpha (`--no-alpha`, só no `prepare`):** `prepare 102047 --session tester-<rodada> --no-alpha` liga a bancada sem o alpha (o super usuário que dá todos os atores) e com a recusa da tela ligada (escopo vazio recusado). O modo vai no manifesto da bancada (`noAlpha`), só existe na lima em modo de teste declarado e não mexe no repositório do app. O recibo traz `benchMode: { noAlpha }` e `modeRestarted` (o app reinicia quando o modo muda). Um `prepare` sem a opção volta ao modo normal.
+**Modo sem alpha (`--no-alpha`, só no `prepare`):** `prepare 102047 --session tester-<rodada> --no-alpha` liga a bancada sem o alpha (o super usuário que dá todos os atores) e com a recusa da tela ligada (escopo vazio recusado). O modo vai no manifesto da bancada (`noAlpha`), só existe na lima em modo de teste declarado e não mexe no repositório do app. O recibo traz `benchMode: { noAlpha }` e `modeRestarted` (o app reinicia quando o modo muda). Um `prepare` sem a opção volta ao modo normal. O prepare também grava os nomes de módulo e de papel no manifesto, quando o L4 os tem. A página deixa escolher módulo, papel e pessoa. A entrada por alias continua.
 
 **O que o `prepare` faz:**
 - Publica o **HEAD** de cada repo do Mac (raiz `mls-base`, 102047 e dependências), inclusive commits de outras sessões. O que está sujo (arquivo editado, novo ou já preparado com `git add`) **fica de fora**, não é tocado e aparece como aviso no recibo (`warnings`: `mls-<id>: uncommitted changes left out, prepared from HEAD <sha7>`). Só o `.collab-msg.lock` (geração em andamento) recusa.
@@ -134,6 +134,8 @@ Depois abre as jars com `--lima-session tester-<rodada>` e dá o `end` ao termin
 ## Browser
 
 O tester continua em `tools/browser`. O primeiro `open` da campanha leva `--lima-session`. Os comandos seguintes da mesma jar não repetem a opção. `help`, `version`, `list` e `setup` não reservam. `close` de uma jar não libera a campanha. `end` fecha só as jars desse dono e só então libera; se um close não se comprovar, a reserva fica.
+
+Na página, a escolha é por módulo, papel e pessoa. A entrada por alias continua.
 
 ```
 rtk proxy pnpm run browser -- --lima-session codex-ts01 -s=codex-ts01-responsavel open http://localhost:2047/__test/session
