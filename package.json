@@ -34,6 +34,7 @@
         "@aws-sdk/client-dynamodb": "^3.922.0",
         "@aws-sdk/lib-dynamodb": "^3.922.0",
         "adm-zip": "0.5.16",
+        "ajv": "^8.20.0",
         "echarts": "^6.1.0",
         "esbuild": "^0.27.2",
         "fastify": "^5.6.1",
